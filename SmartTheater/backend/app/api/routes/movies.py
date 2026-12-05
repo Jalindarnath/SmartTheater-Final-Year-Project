@@ -3,7 +3,7 @@
 from typing import Optional, List
 from datetime import datetime, date, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 
@@ -11,18 +11,22 @@ from app.db.session import get_db
 from app.models.movie import Movie
 from app.models.theater import Show, ShowSeat, ShowSeatStatus, Screen, Theater
 from app.schemas import MovieResponse, ShowResponse, SeatResponse
+from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/movies", tags=["Movies & Shows"])
 
 
 @router.get("", response_model=List[MovieResponse])
 def list_movies(
+    response: Response,
     genre: Optional[str] = Query(None),
     language: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    """List active movies. Supports search, genre, and language filters."""
+    """List active movies. Supports search, genre, language filters, and pagination."""
     q = db.query(Movie).filter(Movie.is_active == True)
     if search:
         q = q.filter(Movie.title.ilike(f"%{search}%"))
@@ -30,7 +34,7 @@ def list_movies(
         q = q.filter(Movie.genre.ilike(f"%{genre}%"))
     if language:
         q = q.filter(Movie.language.ilike(f"%{language}%"))
-    return q.order_by(Movie.title).all()
+    return paginate_query(q.order_by(Movie.title), page=page, page_size=page_size, response=response)
 
 
 @router.get("/{movie_id}", response_model=MovieResponse)

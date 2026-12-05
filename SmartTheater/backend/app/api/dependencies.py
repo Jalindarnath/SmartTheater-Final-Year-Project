@@ -69,11 +69,11 @@ def get_optional_user(
 
 
 def require_staff(current_user: User = Depends(get_current_user)) -> User:
-    """Require the caller to have staff or admin role."""
-    if current_user.role not in (UserRole.staff, UserRole.admin):
+    """Require the caller to have support_staff or admin role."""
+    if current_user.role not in (UserRole.support_staff, UserRole.admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Staff or admin access required.",
+            detail="Support staff or admin access required.",
         )
     return current_user
 

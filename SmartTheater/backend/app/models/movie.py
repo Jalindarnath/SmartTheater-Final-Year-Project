@@ -1,14 +1,17 @@
 """
-Movie model — stores movie catalog information.
+Movie and MovieEmbedding models — stores movie catalog and pgvector semantic embeddings.
 Posters stored as URL strings (local path or external URL).
 """
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 
 from app.db.session import Base
+
+MOVIE_EMBEDDING_DIM = 384
 
 
 class Movie(Base):
@@ -34,3 +37,36 @@ class Movie(Base):
 
     # Relationships
     shows = relationship("Show", back_populates="movie", lazy="dynamic")
+    embedding = relationship(
+        "MovieEmbedding",
+        back_populates="movie",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+
+class MovieEmbedding(Base):
+    """Stores pgvector embeddings for semantic movie search and recommendations."""
+    __tablename__ = "movie_embeddings"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    movie_id = Column(
+        String(36),
+        ForeignKey("movies.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    embedding = Column(
+        Vector(MOVIE_EMBEDDING_DIM).with_variant(JSON(), "sqlite"),
+        nullable=False,
+    )
+    model_name = Column(String(100), nullable=False, default="all-MiniLM-L6-v2")
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    movie = relationship("Movie", back_populates="embedding")

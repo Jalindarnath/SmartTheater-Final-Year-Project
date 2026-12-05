@@ -1,14 +1,11 @@
 """
-Booking and BookingItem models.
-
-Booking — one record per customer booking session (can include multiple seats).
-BookingItem — one record per seat in a booking.
-Payment — linked 1:1 with a booking; records payment state.
+Booking, BookingItem, Payment, RefundRequest, and DiscountCode models.
 
 Business rules enforced here:
 - Booking total is computed server-side; never trusted from the client.
-- Seat reservation uses ShowSeat.status with a DB unique constraint.
-- Payment must be confirmed before booking reaches 'confirmed' status.
+- Seat reservation uses ShowSeat.status with a DB unique constraint (temporary holds in Redis).
+- Payment records track Razorpay order/payment IDs and signature verification.
+- RefundRequest tracks customer refund workflow (Pending / Approved / Rejected).
 """
 
 import uuid
@@ -24,26 +21,52 @@ from app.db.session import Base
 
 
 class BookingStatus(str, enum.Enum):
-    pending = "pending"           # seats held, payment not yet completed
-    confirmed = "confirmed"       # payment successful
-    cancelled = "cancelled"       # customer or staff cancelled
-    refunded = "refunded"         # refund issued
+    pending = "Pending"
+    confirmed = "Confirmed"
+    cancelled = "Cancelled"
+    expired = "Expired"
+
+
+class DiscountCode(Base):
+    """Promotional discount codes applicable to bookings."""
+    __tablename__ = "discount_codes"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    code = Column(String(50), unique=True, nullable=False, index=True)
+    description = Column(String(255), nullable=True)
+    discount_percent = Column(Float, nullable=True)
+    discount_amount = Column(Float, nullable=True)
+    max_discount = Column(Float, nullable=True)
+    min_booking_amount = Column(Float, nullable=False, default=0.0)
+    valid_from = Column(DateTime(timezone=True), nullable=True)
+    valid_until = Column(DateTime(timezone=True), nullable=True)
+    usage_limit = Column(Integer, nullable=True)
+    times_used = Column(Integer, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    bookings = relationship("Booking", back_populates="discount_code")
 
 
 class Booking(Base):
     __tablename__ = "bookings"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    # Human-readable reference like "ST-261016-0842"
     reference = Column(String(30), unique=True, nullable=False, index=True)
-    user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
-    status = Column(SAEnum(BookingStatus), nullable=False, default=BookingStatus.pending)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    status = Column(
+        SAEnum(BookingStatus, name="booking_status", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=BookingStatus.pending,
+    )
 
     # Financial totals (computed by backend, never trusted from client)
     ticket_amount = Column(Float, nullable=False)        # sum of seat prices
     convenience_fee = Column(Float, nullable=False)      # flat booking fee
     gst_amount = Column(Float, nullable=False)           # GST on convenience fee
-    total_amount = Column(Float, nullable=False)         # ticket_amount + fee + gst
+    discount_code_id = Column(String(36), ForeignKey("discount_codes.id"), nullable=True)
+    discount_amount = Column(Float, nullable=False, default=0.0)
+    total_amount = Column(Float, nullable=False)         # ticket_amount + fee + gst - discount
 
     # Customer contact for ticket delivery
     contact_email = Column(String(255), nullable=False)
@@ -60,8 +83,11 @@ class Booking(Base):
 
     # Relationships
     user = relationship("User", back_populates="bookings")
+    discount_code = relationship("DiscountCode", back_populates="bookings")
     items = relationship("BookingItem", back_populates="booking", cascade="all, delete-orphan")
     payment = relationship("Payment", back_populates="booking", uselist=False, cascade="all, delete-orphan")
+    refund_requests = relationship("RefundRequest", back_populates="booking", cascade="all, delete-orphan")
+    support_tickets = relationship("SupportTicket", back_populates="booking")
 
 
 class BookingItem(Base):
@@ -82,17 +108,16 @@ class BookingItem(Base):
 
 
 class PaymentStatus(str, enum.Enum):
-    pending = "pending"
-    success = "success"
-    failed = "failed"
-    refunded = "refunded"
+    pending = "Pending"
+    success = "Success"
+    failed = "Failed"
+    refunded = "Refunded"
 
 
 class Payment(Base):
     """
     Payment record linked 1:1 with a booking.
-    For the academic prototype this uses simulated payment.
-    Never store card numbers, CVVs, or sensitive credentials here.
+    Tracks Razorpay order/payment IDs and HMAC signature verification.
     """
     __tablename__ = "payments"
 
@@ -100,16 +125,47 @@ class Payment(Base):
     booking_id = Column(String(36), ForeignKey("bookings.id"), unique=True, nullable=False)
     amount = Column(Float, nullable=False)
     currency = Column(String(10), nullable=False, default="INR")
-    status = Column(SAEnum(PaymentStatus), nullable=False, default=PaymentStatus.pending)
-    # Provider transaction ID (Razorpay order_id in real integration)
-    gateway_order_id = Column(String(100), nullable=True)
-    gateway_payment_id = Column(String(100), nullable=True)
-    is_simulated = Column(Boolean, default=True)         # True = demo/academic prototype
+    status = Column(
+        SAEnum(PaymentStatus, name="payment_status", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=PaymentStatus.pending,
+    )
+    razorpay_order_id = Column(String(100), nullable=True, index=True)
+    razorpay_payment_id = Column(String(100), nullable=True, index=True)
+    signature_verified = Column(Boolean, nullable=False, default=False)
+    is_simulated = Column(Boolean, default=True)
     failure_reason = Column(String(255), nullable=True)
-    refund_amount = Column(Float, nullable=True)
-    refunded_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
 
     booking = relationship("Booking", back_populates="payment")
+
+
+class RefundStatus(str, enum.Enum):
+    pending = "Pending"
+    approved = "Approved"
+    rejected = "Rejected"
+
+
+class RefundRequest(Base):
+    """Tracks refund requests for cancelled or disputed bookings."""
+    __tablename__ = "refund_requests"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    booking_id = Column(String(36), ForeignKey("bookings.id"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    status = Column(
+        SAEnum(RefundStatus, name="refund_status", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=RefundStatus.pending,
+    )
+    approved_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    reason = Column(Text, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc))
+
+    booking = relationship("Booking", back_populates="refund_requests")
+    approver = relationship("User", foreign_keys=[approved_by])

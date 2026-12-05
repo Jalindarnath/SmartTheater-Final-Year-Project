@@ -80,7 +80,7 @@ def get_analytics(
         db.query(func.count(SupportTicket.id))
         .filter(
             SupportTicket.confirmed_category.isnot(None),
-            SupportTicket.confirmed_category == SupportTicket.predicted_category,
+            SupportTicket.confirmed_category == SupportTicket.category,
         )
         .scalar() or 0
     )
@@ -118,9 +118,9 @@ def get_analytics(
     # ── Category distribution ─────────────────────────────────────
     total_tickets = db.query(func.count(SupportTicket.id)).scalar() or 1
     cat_rows = (
-        db.query(SupportTicket.predicted_category, func.count(SupportTicket.id))
-        .filter(SupportTicket.predicted_category.isnot(None))
-        .group_by(SupportTicket.predicted_category)
+        db.query(SupportTicket.category, func.count(SupportTicket.id))
+        .filter(SupportTicket.category.isnot(None))
+        .group_by(SupportTicket.category)
         .all()
     )
     category_distribution = [

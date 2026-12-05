@@ -1,6 +1,6 @@
 """
-User model — stores customers, theater staff, and admins.
-Role determines access level: customer | staff | admin
+User model — stores customers, support staff, and admins.
+Roles strictly follow the three SRS roles: customer | support_staff | admin
 """
 
 import uuid
@@ -14,7 +14,7 @@ from app.db.session import Base
 
 class UserRole(str, enum.Enum):
     customer = "customer"
-    staff = "staff"
+    support_staff = "support_staff"
     admin = "admin"
 
 
@@ -26,7 +26,11 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     mobile = Column(String(20), nullable=True)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(SAEnum(UserRole), nullable=False, default=UserRole.customer)
+    role = Column(
+        SAEnum(UserRole, name="user_role", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=UserRole.customer,
+    )
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),

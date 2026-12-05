@@ -1,0 +1,939 @@
+{
+  "info": {
+    "_postman_id": "a7e9b2c1-4f8d-4e3a-9c12-smarttheater01",
+    "name": "SmartTheater API Collection",
+    "description": "Complete Postman v2.1 API test collection for SmartTheater FastAPI backend (http://127.0.0.1:8000).\n\nIncludes:\n- Health check\n- Auth (Register, Login for Customer/Staff/Admin, Current User)\n- Movies & Shows browsing\n- Seat availability & Booking lifecycle (Create -> Pay Success/Failure -> List/Get -> Cancel)\n- Support Tickets (Customer Submit with ML triage, Customer History, Staff Queue, Staff Update)\n- Admin Analytics\n\nCollection variables auto-populate tokens and IDs when requests are executed in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "customerToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "staffToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "staffUserId",
+      "value": "f8c11a71-eed2-42f8-bd35-2887495c62db",
+      "type": "string"
+    },
+    {
+      "key": "movieId",
+      "value": "3d84797a-4668-4795-93fe-5cd3c8a701ef",
+      "type": "string"
+    },
+    {
+      "key": "showId",
+      "value": "40f2df77-9e30-495f-96bf-37e2d5faaace",
+      "type": "string"
+    },
+    {
+      "key": "seatId1",
+      "value": "02d40059-e59f-493e-8d0e-a10b89e419f3",
+      "type": "string"
+    },
+    {
+      "key": "seatId2",
+      "value": "03ff6391-3f94-496d-af86-b3da8e9a2eb9",
+      "type": "string"
+    },
+    {
+      "key": "bookingId",
+      "value": "581897a7-d1c5-4f71-a492-754b52db1a23",
+      "type": "string"
+    },
+    {
+      "key": "bookingRef",
+      "value": "ST-261016-0842",
+      "type": "string"
+    },
+    {
+      "key": "ticketId",
+      "value": "ef363cbc-d703-44cb-9593-7d4c0b7c122e",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('API status is ok', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            },
+            "description": "Verify server status, version, ML model load state, and simulated payment flag."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Authentication",
+      "item": [
+        {
+          "name": "Login (Customer - Arjun Shah)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (json.access_token) {",
+                  "    pm.collectionVariables.set('customerToken', json.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"arjun.shah@gmail.com\",\n  \"password\": \"Demo@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Logs in as seeded customer Arjun Shah and stores JWT in {{customerToken}}."
+          },
+          "response": []
+        },
+        {
+          "name": "Login (Staff - Meera Nair)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (json.access_token) {",
+                  "    pm.collectionVariables.set('staffToken', json.access_token);",
+                  "    pm.collectionVariables.set('staffUserId', json.user_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"meera.nair@smarttheater.in\",\n  \"password\": \"Staff@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Logs in as seeded staff lead Meera Nair and stores JWT in {{staffToken}}."
+          },
+          "response": []
+        },
+        {
+          "name": "Login (Admin - Priya Mehta)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (json.access_token) {",
+                  "    pm.collectionVariables.set('adminToken', json.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"priya.mehta@smarttheater.in\",\n  \"password\": \"Admin@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Logs in as seeded admin Priya Mehta and stores JWT in {{adminToken}}."
+          },
+          "response": []
+        },
+        {
+          "name": "Register New Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 or 409', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Test Customer\",\n  \"email\": \"test.customer@example.com\",\n  \"mobile\": \"+919988776655\",\n  \"password\": \"TestPass@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Registers a new customer account (role is always forced to customer)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Current User Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "me"]
+            },
+            "description": "Returns the authenticated user profile using {{customerToken}}."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Movies & Shows",
+      "item": [
+        {
+          "name": "List Active Movies",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (Array.isArray(json) && json.length > 0) {",
+                  "    pm.collectionVariables.set('movieId', json[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "movies"],
+              "query": [
+                { "key": "genre", "value": "Sci-fi", "disabled": true },
+                { "key": "language", "value": "English", "disabled": true },
+                { "key": "search", "value": "Orbit", "disabled": true }
+              ]
+            },
+            "description": "Lists active movies with optional genre, language, and search query filters."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Movie Details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{movieId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "movies", "{{movieId}}"]
+            },
+            "description": "Fetches details for a single movie by ID."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Upcoming Shows for Movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (Array.isArray(json) && json.length > 0) {",
+                  "    pm.collectionVariables.set('showId', json[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{movieId}}/shows",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "movies", "{{movieId}}", "shows"],
+              "query": [
+                { "key": "show_date", "value": "2026-12-05", "disabled": true }
+              ]
+            },
+            "description": "Lists upcoming shows (show_datetime > now) for a movie. Note: If using old seeded DB dates, re-seed with upcoming dates first."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Show Seat Map",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (Array.isArray(json)) {",
+                  "    var available = json.filter(s => s.status === 'available');",
+                  "    if (available.length >= 2) {",
+                  "        pm.collectionVariables.set('seatId1', available[0].id);",
+                  "        pm.collectionVariables.set('seatId2', available[1].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/shows/{{showId}}/seats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows", "{{showId}}", "seats"]
+            },
+            "description": "Returns all seats for a show with effective status (available/booked/locked) and price, auto-storing two available seat IDs."
+          },
+          "response": []
+        },
+        {
+          "name": "Lock Show Seats (Redis 10m Hold)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seat_ids\": [\n    \"{{seatId1}}\",\n    \"{{seatId2}}\"\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/shows/{{showId}}/seats/lock",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows", "{{showId}}", "seats", "lock"]
+            },
+            "description": "Acquires atomic 10-minute Redis seat holds for checkout."
+          },
+          "response": []
+        },
+        {
+          "name": "Unlock Show Seats (Redis)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seat_ids\": [\n    \"{{seatId1}}\",\n    \"{{seatId2}}\"\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/shows/{{showId}}/seats/unlock",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows", "{{showId}}", "seats", "unlock"]
+            },
+            "description": "Releases Redis seat holds owned by the authenticated user."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Bookings & Simulated Payment",
+      "item": [
+        {
+          "name": "Create Booking (Pending + 10m Seat Lock)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (json.id) {",
+                  "    pm.collectionVariables.set('bookingId', json.id);",
+                  "    pm.collectionVariables.set('bookingRef', json.reference);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"show_id\": \"{{showId}}\",\n  \"seat_ids\": [\n    \"{{seatId1}}\",\n    \"{{seatId2}}\"\n  ],\n  \"contact_email\": \"arjun.shah@gmail.com\",\n  \"contact_mobile\": \"+919876543210\",\n  \"payment_method\": \"upi\",\n  \"upi_id\": \"arjun.shah@okhdfcbank\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings"]
+            },
+            "description": "Locks requested seats with SELECT FOR UPDATE, computes server-side pricing, and creates a pending booking."
+          },
+          "response": []
+        },
+        {
+          "name": "Simulate Payment (Success)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Booking confirmed', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('confirmed');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_id\": \"{{bookingId}}\",\n  \"simulate_outcome\": \"success\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/{{bookingId}}/pay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings", "{{bookingId}}", "pay"]
+            },
+            "description": "Simulates a successful payment, confirming the booking and marking seats as booked."
+          },
+          "response": []
+        },
+        {
+          "name": "Simulate Payment (Failure - Releases Seats)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_id\": \"{{bookingId}}\",\n  \"simulate_outcome\": \"failure\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/{{bookingId}}/pay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings", "{{bookingId}}", "pay"]
+            },
+            "description": "Simulates a failed payment on a pending booking, cancelling it and releasing locked seats."
+          },
+          "response": []
+        },
+        {
+          "name": "List My Bookings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings"]
+            },
+            "description": "Lists all bookings belonging to the authenticated customer."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Booking Details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/{{bookingId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings", "{{bookingId}}"]
+            },
+            "description": "Retrieves a single booking owned by the authenticated customer."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel Booking",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/{{bookingId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "bookings", "{{bookingId}}", "cancel"]
+            },
+            "description": "Cancels a pending or confirmed booking if within the cancellation cutoff window, releasing seats and simulating ticket-amount refund."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Support Tickets & ML Triage",
+      "item": [
+        {
+          "name": "Submit Support Ticket (Authenticated Customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "var json = pm.response.json();",
+                  "if (json.id) {",
+                  "    pm.collectionVariables.set('ticketId', json.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Duplicate UPI debit\",\n  \"description\": \"My UPI account was debited 687.20 twice, but I only booked two seats. Please check and refund the duplicate payment.\",\n  \"related_booking_ref\": \"{{bookingRef}}\",\n  \"customer_name\": \"Arjun Shah\",\n  \"customer_email\": \"arjun.shah@gmail.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets"]
+            },
+            "description": "Submits a support ticket, triggers TF-IDF + Logistic Regression prediction, deterministic routing, sentiment analysis, and saves {{ticketId}}."
+          },
+          "response": []
+        },
+        {
+          "name": "Submit Support Ticket (Guest / Unauthenticated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Wheelchair companion seating request\",\n  \"description\": \"I need a wheelchair-accessible seat and a companion seat next to it for tonight's show.\",\n  \"related_booking_ref\": null,\n  \"customer_name\": \"Dev Menon\",\n  \"customer_email\": \"dev.menon@gmail.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets"]
+            },
+            "description": "Submits a guest support ticket without an Authorization header (supported via get_optional_user)."
+          },
+          "response": []
+        },
+        {
+          "name": "List My Support Tickets (Customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets"]
+            },
+            "description": "Lists support tickets belonging to the authenticated customer."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Support Ticket Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets/{{ticketId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets", "{{ticketId}}"]
+            },
+            "description": "Fetches full ticket detail and activity log. Customers can access own tickets; staff/admin can access any."
+          },
+          "response": []
+        },
+        {
+          "name": "List All Support Tickets (Staff Queue)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{staffToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets/staff/all",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets", "staff", "all"],
+              "query": [
+                { "key": "status", "value": "Open", "disabled": true },
+                { "key": "priority", "value": "High", "disabled": true },
+                { "key": "category", "value": "Payment", "disabled": true },
+                { "key": "department", "value": "Finance & Payments", "disabled": true },
+                { "key": "search", "value": "ST-1048", "disabled": true },
+                { "key": "mine_only", "value": "false", "disabled": true }
+              ]
+            },
+            "description": "Staff/Admin endpoint returning all support tickets with optional filtering."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Support Ticket (Staff Triage & Reply)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{staffToken}}", "type": "string" }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmed_category\": \"Payment\",\n  \"priority\": \"High\",\n  \"assigned_department\": \"Finance & Payments\",\n  \"assigned_staff_id\": \"{{staffUserId}}\",\n  \"status\": \"In Progress\",\n  \"staff_response\": \"We have verified the duplicate UPI charge and initiated a reversal to your bank account.\",\n  \"is_ai_reviewed\": true,\n  \"note\": \"Verified gateway transaction logs.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/support-tickets/{{ticketId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "support-tickets", "{{ticketId}}"]
+            },
+            "description": "Staff/Admin endpoint to confirm category, assign staff/department, transition status (Open -> In Progress -> Resolved -> Closed), and reply. Logs TicketActivity entries."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Admin Analytics",
+      "item": [
+        {
+          "name": "Get Platform Analytics Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/analytics?days=7",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "analytics"],
+              "query": [
+                { "key": "days", "value": "7" }
+              ]
+            },
+            "description": "Returns platform booking, revenue, occupancy, and support triage metrics (requires staff or admin token)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
+

@@ -1,30 +1,31 @@
 """
 Password hashing and JWT token utilities.
-Uses bcrypt for passwords and HS256 JWT for access tokens.
+Uses bcrypt (cost factor 12) for passwords and HS256 JWT for access tokens.
 """
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import bcrypt
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
 
-# Password hashing context
-# Using sha256_crypt for Python 3.13 compatibility (bcrypt has a known version issue).
-# In production, switch to bcrypt after resolving the bcrypt/passlib version conflict.
-pwd_context = CryptContext(schemes=["sha256_crypt"], deprecated="auto")
-
 
 def hash_password(plain_password: str) -> str:
-    """Hash a plain-text password using bcrypt."""
-    return pwd_context.hash(plain_password)
+    """Hash a plain-text password using bcrypt with cost factor 12."""
+    salt = bcrypt.gensalt(rounds=settings.BCRYPT_ROUNDS)
+    return bcrypt.hashpw(plain_password.encode("utf-8"), salt).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain-text password against its bcrypt hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    if not plain_password or not hashed_password:
+        return False
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:

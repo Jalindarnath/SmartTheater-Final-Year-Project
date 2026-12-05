@@ -126,10 +126,21 @@ class SeatResponse(BaseModel):
     col_number: int
     seat_type: str
     is_accessible: bool
-    status: str         # available | booked | locked
+    status: str         # available | booked | locked | blocked
     price: float
 
     model_config = {"from_attributes": True}
+
+
+class SeatLockRequest(BaseModel):
+    seat_ids: List[str] = Field(..., min_length=1, max_length=10)
+
+
+class SeatLockResponse(BaseModel):
+    show_id: str
+    seat_ids: List[str]
+    ttl_seconds: int
+    status: str
 
 
 # ══════════════════════════════════════════════════════════════
@@ -146,6 +157,7 @@ class BookingCreateRequest(BaseModel):
     contact_mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
     payment_method: str = Field(..., pattern=r'^(upi|card|netbanking|simulated)$')
     upi_id: Optional[str] = None
+    discount_code: Optional[str] = None
 
 
 class BookingItemResponse(BaseModel):
@@ -164,6 +176,7 @@ class BookingResponse(BaseModel):
     ticket_amount: float
     convenience_fee: float
     gst_amount: float
+    discount_amount: float = 0.0
     total_amount: float
     contact_email: str
     contact_mobile: Optional[str]
@@ -181,6 +194,9 @@ class BookingResponse(BaseModel):
 class PaymentSimulateRequest(BaseModel):
     booking_id: str
     simulate_outcome: str = Field("success", pattern=r'^(success|failure)$')
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    signature_verified: Optional[bool] = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -207,20 +223,36 @@ class TicketActivityResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TicketTransitionResponse(BaseModel):
+    id: str
+    from_status: Optional[str]
+    to_status: str
+    actor: str
+    at: datetime
+    reason: Optional[str]
+
+    model_config = {"from_attributes": True}
+
+
 class TicketResponse(BaseModel):
     id: str
     reference: str
     subject: str
     description: str
+    masked_text: Optional[str] = None
+    booking_id: Optional[str] = None
     related_booking_ref: Optional[str]
     customer_name: Optional[str]
     customer_email: Optional[str]
-    predicted_category: Optional[str]
-    prediction_confidence: Optional[float]
+    category: Optional[str] = None
+    confidence: Optional[float] = None
     confirmed_category: Optional[str]
-    ai_summary: Optional[str]
+    summary: Optional[str] = None
     sentiment: Optional[str]
+    entities: Optional[dict] = None
+    model_version: Optional[str] = None
     priority: str
+    sla_due_at: Optional[datetime] = None
     assigned_department: Optional[str]
     escalation_reason: Optional[str]
     assigned_staff_id: Optional[str]
@@ -231,6 +263,7 @@ class TicketResponse(BaseModel):
     resolved_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
+    transitions: List[TicketTransitionResponse] = []
     activities: List[TicketActivityResponse] = []
 
     model_config = {"from_attributes": True}
@@ -240,13 +273,14 @@ class TicketListResponse(BaseModel):
     id: str
     reference: str
     subject: str
-    predicted_category: Optional[str]
+    category: Optional[str] = None
     confirmed_category: Optional[str]
     priority: str
+    sla_due_at: Optional[datetime] = None
     assigned_department: Optional[str]
     status: str
     sentiment: Optional[str]
-    prediction_confidence: Optional[float]
+    confidence: Optional[float] = None
     customer_name: Optional[str]
     created_at: datetime
     updated_at: datetime

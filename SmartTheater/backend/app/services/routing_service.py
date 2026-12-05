@@ -54,41 +54,41 @@ CATEGORY_BASE_PRIORITY: dict[str, str] = {
 }
 
 
+SLA_HOURS_BY_PRIORITY: dict[str, int] = {
+    TicketPriority.critical.value: 2,
+    TicketPriority.high.value: 4,
+    TicketPriority.medium.value: 12,
+    TicketPriority.low.value: 24,
+}
+
+
 def determine_routing(category: str, description: str) -> dict:
     """
-    Apply deterministic rules to determine ticket priority, department, and
-    escalation reason.
-
-    Args:
-        category: Predicted or confirmed ticket category string.
-        description: Original ticket description text (used for keyword checks).
-
-    Returns:
-        Dict with keys:
-            priority (str)          – Low | Medium | High | Critical
-            department (str)        – responsible department name
-            escalation_reason (str) – human-readable reason if escalated, else ""
+    Apply deterministic rules to determine ticket priority, department,
+    SLA window, matched rules, and escalation reason.
     """
     description_lower = description.lower()
 
-    # Look up base priority and department
     priority = CATEGORY_BASE_PRIORITY.get(category, TicketPriority.medium.value)
     department = CATEGORY_TO_DEPARTMENT.get(category, "Customer Experience")
     escalation_reason = ""
+    matched_rules = [f"base_category:{category}->{department}:{priority}"]
 
     # Check critical keywords first
     for kw in CRITICAL_ESCALATION_KEYWORDS:
         if kw in description_lower:
             priority = TicketPriority.critical.value
             escalation_reason = f"Critical keyword detected: '{kw}'"
+            matched_rules.append(f"critical_kw:{kw}")
             break
 
     # Check high escalation keywords (only if not already critical)
-    if priority not in (TicketPriority.critical.value,):
+    if priority != TicketPriority.critical.value:
         for kw in HIGH_ESCALATION_KEYWORDS:
             if kw in description_lower:
                 priority = TicketPriority.high.value
                 escalation_reason = f"Escalated: keyword '{kw}' suggests financial impact."
+                matched_rules.append(f"high_kw:{kw}")
                 break
 
     # Downgrade to Low for clearly informational tickets (if not already escalated)
@@ -96,12 +96,15 @@ def determine_routing(category: str, description: str) -> dict:
         for kw in LOW_PRIORITY_KEYWORDS:
             if description_lower.startswith(kw) or f" {kw}" in description_lower:
                 priority = TicketPriority.low.value
+                matched_rules.append(f"low_kw:{kw}")
                 break
 
     return {
         "priority": priority,
         "department": department,
         "escalation_reason": escalation_reason,
+        "sla_hours": SLA_HOURS_BY_PRIORITY.get(priority, 12),
+        "matched_rules": matched_rules,
     }
 
 
