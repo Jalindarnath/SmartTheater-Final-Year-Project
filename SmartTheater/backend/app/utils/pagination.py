@@ -19,3 +19,4 @@ def paginate_query(
         response.headers["X-Page"] = str(page)
         response.headers["X-Page-Size"] = str(page_size)
     return items
+

@@ -12,3 +12,4 @@ cp .env.example .env
 .venv/bin/uvicorn app.main:app --reload --port 8000
 TESTING=true .venv/bin/pytest -v
 ```
+

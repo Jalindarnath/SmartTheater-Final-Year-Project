@@ -63,6 +63,33 @@ class UserResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class UserProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+    new_password: str = Field(..., min_length=8)
+
+
+class StaffCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: EmailStr
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    password: str = Field(..., min_length=8)
+    role: str = Field("Support Staff")
+
+
+class StaffUpdateRequest(BaseModel):
+    is_active: Optional[bool] = None
+    role: Optional[str] = None
+
+
 # ══════════════════════════════════════════════════════════════
 # MOVIES
 # ══════════════════════════════════════════════════════════════

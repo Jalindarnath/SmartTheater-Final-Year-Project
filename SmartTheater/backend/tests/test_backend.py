@@ -197,7 +197,7 @@ def test_support_ticket_triage_transitions_and_feedback_log(client, seeded_db):
         "/api/auth/login",
         json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
     ).json()
-    assert staff_login["role"] == "support_staff"
+    assert staff_login["role"] == "Support Staff"
 
     # Submit ticket
     sub_res = client.post(
@@ -350,12 +350,12 @@ def test_phase_a2_token_user_and_legacy_sha256_migration(client, seeded_db):
     body = res.json()
     # Both flat fields and nested user object exist
     assert body["email"] == "legacy@smarttheater.in"
-    assert body["role"] == "customer"
+    assert body["role"] == "Customer"
     assert body["user"] == {
         "user_id": body["user_id"],
         "full_name": "Legacy User",
         "email": "legacy@smarttheater.in",
-        "role": "customer",
+        "role": "Customer",
     }
 
     # Hash was upgraded to bcrypt cost 12
@@ -427,6 +427,128 @@ def test_phase_a2_booking_uuid_validation_and_analytics_distinct_counts(client, 
     assert len(staff_tickets.json()[0]["activities"]) >= 1
 
 
+def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db, caplog):
+    # 1. Login & PATCH /auth/me & logout revocation
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    )
+    assert login_res.status_code == 200
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    patch_me = client.patch("/api/auth/me", headers=headers, json={"full_name": "Arjun S."})
+    assert patch_me.status_code == 200
+    assert patch_me.json()["full_name"] == "Arjun S."
+
+    logout_res = client.post("/api/auth/logout", headers=headers)
+    assert logout_res.status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+    # 2. Temporary lockout after 5 failed logins
+    for i in range(4):
+        fail = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "WrongPassword"})
+        assert fail.status_code == 401
+    fifth = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "WrongPassword"})
+    assert fifth.status_code == 423
+    # Even valid password is blocked while locked
+    locked_valid = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"})
+    assert locked_valid.status_code == 423
+
+    # 3. Forgot password & reset password unlocks account
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        forgot = client.post("/api/auth/forgot-password", json={"email": "riya.patel@gmail.com"})
+    assert forgot.status_code == 200
+    token_line = [rec.message for rec in caplog.records if "valid 30 min):" in rec.message][-1]
+    reset_token = token_line.split("valid 30 min): ", 1)[1].strip()
+
+    reset_res = client.post(
+        "/api/auth/reset-password",
+        json={"token": reset_token, "new_password": "NewDemo@1234"},
+    )
+    assert reset_res.status_code == 200
+    # Reusing same reset token fails
+    assert client.post(
+        "/api/auth/reset-password",
+        json={"token": reset_token, "new_password": "Another@1234"},
+    ).status_code == 400
+    # Login works with new password
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "riya.patel@gmail.com", "password": "NewDemo@1234"},
+    ).status_code == 200
+
+    # 4. Admin staff CRUD & RBAC
+    staff_token = client.post(
+        "/api/auth/login",
+        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+    ).json()["access_token"]
+    admin_token = client.post(
+        "/api/auth/login",
+        json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"},
+    ).json()["access_token"]
+
+    # Support Staff cannot access /admin/staff
+    assert client.get("/api/admin/staff", headers={"Authorization": f"Bearer {staff_token}"}).status_code == 403
+
+    # Administrator creates a Support Staff user
+    created = client.post(
+        "/api/admin/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "full_name": "Karan Rao",
+            "email": "karan.rao@smarttheater.in",
+            "mobile": "+919900112233",
+            "password": "Staff@9876",
+            "role": "Support Staff",
+        },
+    )
+    assert created.status_code == 201
+    new_id = created.json()["id"]
+    assert created.json()["role"] == "Support Staff"
+
+    # Administrator updates role & deactivates user
+    updated = client.patch(
+        f"/api/admin/staff/{new_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"role": "Administrator", "is_active": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["role"] == "Administrator"
+    assert updated.json()["is_active"] is False
+
+    # Deactivated user cannot log in
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "karan.rao@smarttheater.in", "password": "Staff@9876"},
+    ).status_code == 401
+
+    # Customer isolation on bookings & tickets
+    arjun_token = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    ).json()["access_token"]
+    riya_token = client.post(
+        "/api/auth/login",
+        json={"email": "riya.patel@gmail.com", "password": "NewDemo@1234"},
+    ).json()["access_token"]
+    arjun_bookings = client.get("/api/bookings", headers={"Authorization": f"Bearer {arjun_token}"}).json()
+    assert len(arjun_bookings) >= 1
+    arjun_booking_id = arjun_bookings[0]["id"]
+    assert client.get(
+        f"/api/bookings/{arjun_booking_id}",
+        headers={"Authorization": f"Bearer {riya_token}"},
+    ).status_code == 404
+
+    arjun_tickets = client.get("/api/support-tickets", headers={"Authorization": f"Bearer {arjun_token}"}).json()
+    assert len(arjun_tickets) >= 1
+    assert client.get(
+        f"/api/support-tickets/{arjun_tickets[0]['id']}",
+        headers={"Authorization": f"Bearer {riya_token}"},
+    ).status_code == 403
+
+
 def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
     # 1. Run Alembic upgrade head on temporary SQLite DB (test-only)
     sqlite_db = tmp_path / "alembic_check.db"
@@ -464,5 +586,7 @@ def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
     assert "CREATE TABLE prediction_logs" in ddl
     assert "CREATE TABLE rule_decision_logs" in ddl
     assert "CREATE TABLE feedback_logs" in ddl
-    assert "locked_until" not in ddl
+    show_seats_ddl = ddl.split("CREATE TABLE show_seats", 1)[1].split(");", 1)[0]
+    assert "locked_until" not in show_seats_ddl
+    assert "ALTER TABLE users ADD COLUMN locked_until" in ddl
 

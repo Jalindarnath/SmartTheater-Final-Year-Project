@@ -24,7 +24,14 @@ This document records backend API contract additions and fixes for the frontend 
 3. **Auth (`POST /api/auth/login`, `POST /api/auth/register`)**
    - `TokenResponse` returns both flat fields (`access_token`, `token_type`, `user_id`, `full_name`, `email`, `role`) **and** a nested `user` object (`{"user_id", "full_name", "email", "role"}`) so `AuthContext.jsx` works without breaking existing clients.
    - Passwords use `bcrypt` (cost 12). Legacy `sha256_crypt` (`$5$`) hashes are automatically upgraded to `bcrypt` on next successful login.
-   - Roles follow the three SRS roles: `customer`, `support_staff`, `admin`.
+   - Roles follow the three SRS roles: `Customer`, `Support Staff`, `Administrator` (updated from `customer`, `support_staff`, `admin` in Phase B1; frontend `AuthContext.jsx` / `Navbar.jsx` should match `"Customer"`, `"Support Staff"`, `"Administrator"`).
+
+## Phase B1 Updates (Auth & Access)
+- Added `POST /api/auth/logout` (JWT `jti` revocation).
+- Added `PATCH /api/auth/me` (update authenticated user's `full_name` and `mobile`).
+- Added `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` (single-use 30-minute token; logged in dev, SMTP in prod).
+- Enforced temporary account lockout (`423 Locked` for 15 minutes) after 5 consecutive failed logins.
+- Added Administrator staff management endpoints (`POST /api/admin/staff`, `GET /api/admin/staff`, `PATCH /api/admin/staff/{user_id}`).
 
 4. **Bookings (`POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`)**
    - `POST /api/bookings` strictly requires `contact_email`, `contact_mobile` (not `customer_email`/`customer_mobile`), and valid UUIDs for `show_id` and `seat_ids` (seat labels like `"H7"` are rejected with `422`).
@@ -40,3 +47,4 @@ This document records backend API contract additions and fixes for the frontend 
    - List responses (`TicketListResponse`) now include `activities` (activity history) and `sla_due_at`.
    - Field names on responses: `category`, `confidence`, `summary`, `masked_text`, `entities`, `model_version`, `sla_due_at`, `booking_id`.
    - `PATCH /api/support-tickets/{id}` accepts `status` transitions (`Open` -> `In Progress` | `Closed`, `In Progress` -> `Resolved` | `Open`, `Resolved` -> `Closed` | `Open`, `Closed` -> `Open`) and returns the full `TicketResponse` including `transitions` and `activities`.
+

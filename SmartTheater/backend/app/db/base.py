@@ -5,7 +5,7 @@ or running Alembic autogenerate migrations.
 
 from app.db.session import Base  # noqa: F401
 
-from app.models.user import User, UserRole  # noqa: F401
+from app.models.user import User, UserRole, PasswordResetToken, RevokedToken  # noqa: F401
 from app.models.movie import Movie, MovieEmbedding, MOVIE_EMBEDDING_DIM  # noqa: F401
 from app.models.theater import (  # noqa: F401
     Theater, Screen, Seat, SeatType, Show,

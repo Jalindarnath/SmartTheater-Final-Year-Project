@@ -1,25 +1,13 @@
-"""
-FastAPI dependency functions for authentication and authorization.
-
-Usage in route handlers:
-    @router.get("/me")
-    def get_me(current_user: User = Depends(get_current_user)):
-        ...
-
-    @router.post("/tickets/{id}/assign")
-    def assign(id: str, staff: User = Depends(require_staff)):
-        ...
-"""
+"""FastAPI dependencies for JWT authentication, logout revocation, and SRS RBAC."""
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
 from app.core.security import decode_access_token
-from app.models.user import User, UserRole
+from app.db.session import get_db
+from app.models.user import RevokedToken, User, UserRole
 
-# Use Bearer token scheme
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -27,10 +15,7 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """
-    Extract and verify the JWT Bearer token.
-    Returns the authenticated User or raises HTTP 401.
-    """
+    """Extract and verify the JWT Bearer token, checking revocation and user status."""
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -44,7 +29,14 @@ def get_current_user(
             detail="Invalid or expired token.",
         )
 
-    user_id: str = payload.get("sub")
+    jti = payload.get("jti")
+    if jti and db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked. Please sign in again.",
+        )
+
+    user_id: str | None = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload.")
 
@@ -59,7 +51,7 @@ def get_optional_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User | None:
-    """Returns the authenticated user or None (for endpoints that allow guests)."""
+    """Return the authenticated user or None (for guest-capable endpoints)."""
     if credentials is None:
         return None
     try:
@@ -69,20 +61,20 @@ def get_optional_user(
 
 
 def require_staff(current_user: User = Depends(get_current_user)) -> User:
-    """Require the caller to have support_staff or admin role."""
+    """Require Support Staff or Administrator role."""
     if current_user.role not in (UserRole.support_staff, UserRole.admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Support staff or admin access required.",
+            detail="Support Staff or Administrator access required.",
         )
     return current_user
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    """Require the caller to have admin role."""
+    """Require Administrator role."""
     if current_user.role != UserRole.admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required.",
+            detail="Administrator access required.",
         )
     return current_user
