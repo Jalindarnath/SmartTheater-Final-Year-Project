@@ -329,6 +329,104 @@ def test_phase_a1_health_errors_request_id_and_pagination(client):
     assert paged.headers["X-Page-Size"] == "2"
 
 
+def test_phase_a2_token_user_and_legacy_sha256_migration(client, seeded_db):
+    # Insert a user with a legacy $5$ sha256_crypt hash
+    legacy_hash = "$5$rounds=5000$testsalt$fni7IuOETHUYerZY4lpX8LtJmIUuxO4KGXSPl9M6ae4"
+    legacy_user = User(
+        full_name="Legacy User",
+        email="legacy@smarttheater.in",
+        hashed_password=legacy_hash,
+        role=UserRole.customer,
+        is_active=True,
+    )
+    seeded_db.add(legacy_user)
+    seeded_db.commit()
+
+    res = client.post(
+        "/api/auth/login",
+        json={"email": "legacy@smarttheater.in", "password": "Legacy@123"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    # Both flat fields and nested user object exist
+    assert body["email"] == "legacy@smarttheater.in"
+    assert body["role"] == "customer"
+    assert body["user"] == {
+        "user_id": body["user_id"],
+        "full_name": "Legacy User",
+        "email": "legacy@smarttheater.in",
+        "role": "customer",
+    }
+
+    # Hash was upgraded to bcrypt cost 12
+    seeded_db.refresh(legacy_user)
+    assert legacy_user.hashed_password.startswith("$2b$12$")
+    assert verify_password("Legacy@123", legacy_user.hashed_password)
+
+
+def test_phase_a2_booking_uuid_validation_and_analytics_distinct_counts(client, seeded_db):
+    cust_token = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    ).json()["access_token"]
+    staff_token = client.post(
+        "/api/auth/login",
+        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+    ).json()["access_token"]
+
+    # Reject seat label "H7" (must be UUID)
+    bad_booking = client.post(
+        "/api/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "show_id": "11111111-1111-1111-1111-111111111111",
+            "seat_ids": ["H7"],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+            "payment_method": "upi",
+        },
+    )
+    assert bad_booking.status_code == 422
+
+    # Seeded demo booking has 2 seats (H7, H8 at 320 each = 640 total) for The Last Orbit
+    # Verify analytics counts 1 distinct booking (not 2) and 640.0 revenue (not 1280.0)
+    dash = client.get(
+        "/api/analytics/dashboard",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    admin_an = client.get(
+        "/api/admin/analytics",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert dash.status_code == 200
+    assert admin_an.status_code == 200
+    assert dash.json() == admin_an.json()
+
+    data = dash.json()
+    assert data["total_bookings"] == 1
+    assert data["net_revenue"] == 640.0
+    orbit_stat = next(m for m in data["movie_stats"] if m["title"] == "The Last Orbit")
+    assert orbit_stat["bookings"] == 1
+    assert orbit_stat["net_revenue"] == 640.0
+    assert data["ai_triage_insufficient_data"] is True
+    assert data["ai_triage_accuracy"] == "insufficient data"
+
+    # Support ticket list endpoints include activity history
+    my_tickets = client.get(
+        "/api/support-tickets",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    staff_tickets = client.get(
+        "/api/support-tickets/staff/all",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert my_tickets.status_code == 200
+    assert staff_tickets.status_code == 200
+    assert len(staff_tickets.json()) >= 4
+    assert isinstance(staff_tickets.json()[0]["activities"], list)
+    assert len(staff_tickets.json()[0]["activities"]) >= 1
+
+
 def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
     # 1. Run Alembic upgrade head on temporary SQLite DB (test-only)
     sqlite_db = tmp_path / "alembic_check.db"

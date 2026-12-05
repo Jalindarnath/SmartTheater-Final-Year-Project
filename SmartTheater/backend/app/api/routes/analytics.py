@@ -1,35 +1,30 @@
-"""Admin analytics route — calculates metrics from real database records."""
+"""Admin analytics routes — calculates metrics from real database records."""
 
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func, case
+from sqlalchemy import func
 
 from app.db.session import get_db
-from app.models.booking import Booking, BookingStatus, Payment, PaymentStatus
+from app.models.booking import Booking, BookingItem, BookingStatus, Payment, PaymentStatus
 from app.models.movie import Movie
-from app.models.theater import Show, ShowSeat, ShowSeatStatus, Screen
-from app.models.support_ticket import SupportTicket, TicketStatus, TicketPriority, TicketSentiment
+from app.models.theater import Show, ShowSeat, ShowSeatStatus
+from app.models.support_ticket import (
+    SupportTicket,
+    FeedbackLog,
+    TicketStatus,
+    TicketPriority,
+)
 from app.schemas import AdminAnalyticsResponse
 from app.api.dependencies import require_staff
 
-router = APIRouter(prefix="/admin", tags=["Admin Analytics"])
+router = APIRouter(tags=["Admin Analytics"])
 
 
-@router.get("/analytics", response_model=AdminAnalyticsResponse)
-def get_analytics(
-    days: int = 7,
-    current_user=Depends(require_staff),
-    db: Session = Depends(get_db),
-):
-    """
-    Return platform analytics computed from real database records.
-    Only confirmed bookings with successful payments are counted as revenue.
-    """
+def _compute_analytics(days: int, db: Session) -> AdminAnalyticsResponse:
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
 
-    # ── Bookings ──────────────────────────────────────────────────
     total_bookings = (
         db.query(func.count(Booking.id))
         .filter(Booking.status == BookingStatus.confirmed)
@@ -46,8 +41,7 @@ def get_analytics(
         .scalar() or 0.0
     )
 
-    # ── Occupancy ─────────────────────────────────────────────────
-    total_seats = db.query(func.count(ShowSeat.id)).scalar() or 1
+    total_seats = db.query(func.count(ShowSeat.id)).scalar() or 0
     booked_seats = (
         db.query(func.count(ShowSeat.id))
         .filter(ShowSeat.status == ShowSeatStatus.booked)
@@ -55,38 +49,47 @@ def get_analytics(
     )
     average_occupancy = round((booked_seats / total_seats) * 100, 1) if total_seats > 0 else 0.0
 
-    # ── Support tickets ───────────────────────────────────────────
     open_tickets = (
         db.query(func.count(SupportTicket.id))
-        .filter(SupportTicket.status.in_([TicketStatus.open.value, TicketStatus.in_progress.value]))
+        .filter(SupportTicket.status.in_([TicketStatus.open, TicketStatus.in_progress]))
         .scalar() or 0
     )
     high_priority = (
         db.query(func.count(SupportTicket.id))
         .filter(
-            SupportTicket.priority.in_([TicketPriority.high.value, TicketPriority.critical.value]),
-            SupportTicket.status != TicketStatus.closed.value,
+            SupportTicket.priority.in_([TicketPriority.high, TicketPriority.critical]),
+            SupportTicket.status != TicketStatus.closed,
         )
         .scalar() or 0
     )
 
-    # ── AI triage accuracy (tickets where staff confirmed category == predicted) ──
-    reviewed = (
-        db.query(func.count(SupportTicket.id))
+    # Compute AI triage accuracy from confirmed_category or FeedbackLog corrections
+    reviewed_tickets = (
+        db.query(SupportTicket)
         .filter(SupportTicket.confirmed_category.isnot(None))
-        .scalar() or 0
+        .all()
     )
-    matching = (
-        db.query(func.count(SupportTicket.id))
-        .filter(
-            SupportTicket.confirmed_category.isnot(None),
-            SupportTicket.confirmed_category == SupportTicket.category,
-        )
-        .scalar() or 0
+    reviewed_ids = {t.id for t in reviewed_tickets}
+    matching_count = sum(
+        1 for t in reviewed_tickets if t.confirmed_category == t.category
     )
-    ai_accuracy = round((matching / reviewed) * 100, 1) if reviewed >= 5 else None
 
-    # ── Booking trend (last N days) ───────────────────────────────
+    feedback_rows = db.query(FeedbackLog).all()
+    extra_feedback = [fb for fb in feedback_rows if fb.ticket_id not in reviewed_ids]
+    reviewed_count = len(reviewed_tickets) + len(extra_feedback)
+    matching_count += sum(
+        1 for fb in extra_feedback if fb.predicted_category == fb.corrected_category
+    )
+
+    if reviewed_count >= 5:
+        ai_accuracy: float | str = round((matching_count / reviewed_count) * 100, 1)
+        insufficient = False
+        triage_status = "computed"
+    else:
+        ai_accuracy = "insufficient data"
+        insufficient = True
+        triage_status = "insufficient_data"
+
     booking_trend = []
     for i in range(days):
         day = start + timedelta(days=i)
@@ -95,8 +98,11 @@ def get_analytics(
 
         day_bookings = (
             db.query(func.count(Booking.id))
-            .filter(Booking.status == BookingStatus.confirmed,
-                    Booking.created_at >= day_start, Booking.created_at < day_end)
+            .filter(
+                Booking.status == BookingStatus.confirmed,
+                Booking.created_at >= day_start,
+                Booking.created_at < day_end,
+            )
             .scalar() or 0
         )
         day_revenue = (
@@ -105,17 +111,17 @@ def get_analytics(
             .filter(
                 Booking.status == BookingStatus.confirmed,
                 Payment.status == PaymentStatus.success,
-                Booking.created_at >= day_start, Booking.created_at < day_end,
+                Booking.created_at >= day_start,
+                Booking.created_at < day_end,
             )
             .scalar() or 0.0
         )
         booking_trend.append({
             "date": day_start.strftime("%d %b"),
             "bookings": day_bookings,
-            "revenue": round(day_revenue, 2),
+            "revenue": round(float(day_revenue), 2),
         })
 
-    # ── Category distribution ─────────────────────────────────────
     total_tickets = db.query(func.count(SupportTicket.id)).scalar() or 1
     cat_rows = (
         db.query(SupportTicket.category, func.count(SupportTicket.id))
@@ -132,12 +138,14 @@ def get_analytics(
         for row in cat_rows
     ]
 
-    # ── Movie stats ───────────────────────────────────────────────
-    from app.models.booking import BookingItem
+    # Fixed query: count DISTINCT bookings and sum per-item ticket revenue (BookingItem.price)
     movie_rows = (
-        db.query(Movie, func.count(Booking.id), func.sum(Booking.ticket_amount))
+        db.query(
+            Movie,
+            func.count(func.distinct(Booking.id)),
+            func.sum(BookingItem.price),
+        )
         .join(Show, Show.movie_id == Movie.id)
-        .join(Screen, Screen.id == Show.screen_id)
         .join(BookingItem, BookingItem.show_id == Show.id)
         .join(Booking, Booking.id == BookingItem.booking_id)
         .filter(Booking.status == BookingStatus.confirmed)
@@ -145,13 +153,12 @@ def get_analytics(
         .all()
     )
     movie_stats = []
-    for movie, count, revenue in movie_rows:
-        # Compute occupancy for this movie
+    for movie, booking_count, revenue in movie_rows:
         m_total = (
             db.query(func.count(ShowSeat.id))
             .join(Show, Show.id == ShowSeat.show_id)
             .filter(Show.movie_id == movie.id)
-            .scalar() or 1
+            .scalar() or 0
         )
         m_booked = (
             db.query(func.count(ShowSeat.id))
@@ -163,22 +170,19 @@ def get_analytics(
             "movie_id": movie.id,
             "title": movie.title,
             "format": movie.format,
-            "bookings": count,
-            "net_revenue": round(revenue or 0, 2),
-            "occupancy": round((m_booked / m_total) * 100, 1),
+            "bookings": int(booking_count or 0),
+            "net_revenue": round(float(revenue or 0.0), 2),
+            "occupancy": round((m_booked / m_total) * 100, 1) if m_total > 0 else 0.0,
             "status": "Now showing",
         })
 
-    # ── Sentiment distribution ────────────────────────────────────
     sent_rows = (
         db.query(SupportTicket.sentiment, func.count(SupportTicket.id))
         .filter(SupportTicket.sentiment.isnot(None))
         .group_by(SupportTicket.sentiment)
         .all()
     )
-    sentiment_distribution = {
-        row[0].value: row[1] for row in sent_rows if row[0]
-    }
+    sentiment_distribution = {row[0].value: row[1] for row in sent_rows if row[0]}
 
     return AdminAnalyticsResponse(
         total_bookings=total_bookings,
@@ -187,8 +191,31 @@ def get_analytics(
         open_support_tickets=open_tickets,
         high_priority_tickets=high_priority,
         ai_triage_accuracy=ai_accuracy,
+        ai_triage_insufficient_data=insufficient,
+        ai_triage_status=triage_status,
+        ai_triage_reviewed_count=reviewed_count,
         booking_trend=booking_trend,
         category_distribution=category_distribution,
         movie_stats=movie_stats,
         sentiment_distribution=sentiment_distribution,
     )
+
+
+@router.get("/admin/analytics", response_model=AdminAnalyticsResponse)
+def get_analytics(
+    days: int = 7,
+    current_user=Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    """Return platform analytics computed from real database records."""
+    return _compute_analytics(days, db)
+
+
+@router.get("/analytics/dashboard", response_model=AdminAnalyticsResponse)
+def get_analytics_dashboard_alias(
+    days: int = 7,
+    current_user=Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    """Frontend compatibility alias for /api/admin/analytics."""
+    return _compute_analytics(days, db)

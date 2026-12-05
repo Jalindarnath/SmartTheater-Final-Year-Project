@@ -1,0 +1,42 @@
+# SmartTheater API Contract Changes
+
+This document records backend API contract additions and fixes for the frontend integration phase.
+
+## Phase A1 & A2 Updates
+
+1. **Uniform Error Format & Request IDs**
+   - All errors (`HTTPException`, validation `422`, `500`) now return:
+     ```json
+     {
+       "error": {
+         "code": "CONFLICT",
+         "message": "Human-readable message",
+         "details": { "request_id": "..." }
+       }
+     }
+     ```
+   - Every response includes `X-Request-ID`.
+
+2. **Pagination on List Endpoints**
+   - `GET /api/movies`, `GET /api/bookings`, `GET /api/support-tickets`, `GET /api/support-tickets/staff/all` accept `page` (default `1`) and `page_size` (default `20`, max `100`).
+   - Pagination metadata headers: `X-Total-Count`, `X-Page`, `X-Page-Size`.
+
+3. **Auth (`POST /api/auth/login`, `POST /api/auth/register`)**
+   - `TokenResponse` returns both flat fields (`access_token`, `token_type`, `user_id`, `full_name`, `email`, `role`) **and** a nested `user` object (`{"user_id", "full_name", "email", "role"}`) so `AuthContext.jsx` works without breaking existing clients.
+   - Passwords use `bcrypt` (cost 12). Legacy `sha256_crypt` (`$5$`) hashes are automatically upgraded to `bcrypt` on next successful login.
+   - Roles follow the three SRS roles: `customer`, `support_staff`, `admin`.
+
+4. **Bookings (`POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`)**
+   - `POST /api/bookings` strictly requires `contact_email`, `contact_mobile` (not `customer_email`/`customer_mobile`), and valid UUIDs for `show_id` and `seat_ids` (seat labels like `"H7"` are rejected with `422`).
+   - `BookingItemResponse` now includes `show_id` and `seat_id` UUIDs alongside `seat_label`, `seat_type`, `price`.
+   - `Booking.status` values: `Pending`, `Confirmed`, `Cancelled`, `Expired`.
+
+5. **Analytics (`GET /api/admin/analytics`, alias `GET /api/analytics/dashboard`)**
+   - Added `GET /api/analytics/dashboard` alias to match `frontend/src/services/api.js`.
+   - Fixed `movie_stats` so `bookings` counts `DISTINCT` bookings (not booked seats) and `net_revenue` sums per-seat `BookingItem.price` (not `Booking.ticket_amount` multiplied per seat).
+   - `ai_triage_accuracy` is computed from `confirmed_category` or `FeedbackLog` corrections and returns `"insufficient data"` (never `None`) alongside `ai_triage_insufficient_data: bool`, `ai_triage_status`, and `ai_triage_reviewed_count`.
+
+6. **Support Tickets (`GET /api/support-tickets`, `GET /api/support-tickets/staff/all`, `PATCH /api/support-tickets/{id}`)**
+   - List responses (`TicketListResponse`) now include `activities` (activity history) and `sla_due_at`.
+   - Field names on responses: `category`, `confidence`, `summary`, `masked_text`, `entities`, `model_version`, `sla_due_at`, `booking_id`.
+   - `PATCH /api/support-tickets/{id}` accepts `status` transitions (`Open` -> `In Progress` | `Closed`, `In Progress` -> `Resolved` | `Open`, `Resolved` -> `Closed` | `Open`, `Closed` -> `Open`) and returns the full `TicketResponse` including `transitions` and `activities`.

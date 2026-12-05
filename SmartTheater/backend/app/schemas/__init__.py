@@ -34,6 +34,13 @@ class UserLoginRequest(BaseModel):
     password: str
 
 
+class TokenUserPayload(BaseModel):
+    user_id: str
+    full_name: str
+    email: str
+    role: str
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -41,6 +48,7 @@ class TokenResponse(BaseModel):
     full_name: str
     email: str
     role: str
+    user: TokenUserPayload
 
 
 class UserResponse(BaseModel):
@@ -159,9 +167,32 @@ class BookingCreateRequest(BaseModel):
     upi_id: Optional[str] = None
     discount_code: Optional[str] = None
 
+    @field_validator("show_id")
+    @classmethod
+    def validate_show_uuid(cls, v: str) -> str:
+        import uuid as _uuid
+        try:
+            _uuid.UUID(v)
+        except ValueError as exc:
+            raise ValueError("show_id must be a valid UUID.") from exc
+        return v
+
+    @field_validator("seat_ids")
+    @classmethod
+    def validate_seat_uuids(cls, values: List[str]) -> List[str]:
+        import uuid as _uuid
+        for sid in values:
+            try:
+                _uuid.UUID(sid)
+            except ValueError as exc:
+                raise ValueError(f"seat_id '{sid}' must be a valid UUID (not a seat label).") from exc
+        return values
+
 
 class BookingItemResponse(BaseModel):
     id: str
+    show_id: str
+    seat_id: str
     seat_label: str
     seat_type: str
     price: float
@@ -284,6 +315,7 @@ class TicketListResponse(BaseModel):
     customer_name: Optional[str]
     created_at: datetime
     updated_at: datetime
+    activities: List[TicketActivityResponse] = []
 
     model_config = {"from_attributes": True}
 
@@ -310,8 +342,11 @@ class AdminAnalyticsResponse(BaseModel):
     average_occupancy: float
     open_support_tickets: int
     high_priority_tickets: int
-    ai_triage_accuracy: Optional[float]  # None if not enough human confirmations
-    booking_trend: List[dict]            # [{"date": "2026-10-10", "bookings": 45, "revenue": 28000}]
-    category_distribution: List[dict]    # [{"category": "Payment", "count": 42, "percent": 42.0}]
-    movie_stats: List[dict]              # per-movie bookings + revenue + occupancy
-    sentiment_distribution: dict         # {"Positive": 15, "Neutral": 31, "Negative": 54}
+    ai_triage_accuracy: float | str
+    ai_triage_insufficient_data: bool = True
+    ai_triage_status: str = "insufficient_data"
+    ai_triage_reviewed_count: int = 0
+    booking_trend: List[dict]
+    category_distribution: List[dict]
+    movie_stats: List[dict]
+    sentiment_distribution: dict

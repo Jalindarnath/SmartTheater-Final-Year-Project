@@ -73,6 +73,8 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
     items = [
         BookingItemResponse(
             id=item.id,
+            show_id=item.show_id,
+            seat_id=item.seat_id,
             seat_label=item.seat_label,
             seat_type=item.seat_type,
             price=item.price,

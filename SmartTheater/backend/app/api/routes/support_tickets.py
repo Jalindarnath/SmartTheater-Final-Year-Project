@@ -318,9 +318,10 @@ def list_my_tickets(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Customer: list own submitted tickets."""
+    """Customer: list own submitted tickets with activity history."""
     q = (
         db.query(SupportTicket)
+        .options(joinedload(SupportTicket.activities))
         .filter(SupportTicket.customer_id == current_user.id)
         .order_by(SupportTicket.created_at.desc())
     )
@@ -341,8 +342,8 @@ def list_all_tickets(
     current_user: User = Depends(require_staff),
     db: Session = Depends(get_db),
 ):
-    """Support Staff / Admin: list all tickets with optional filters and pagination."""
-    q = db.query(SupportTicket)
+    """Support Staff / Admin: list all tickets with optional filters, activity history, and pagination."""
+    q = db.query(SupportTicket).options(joinedload(SupportTicket.activities))
 
     if status_filter:
         q = q.filter(SupportTicket.status == status_filter)
