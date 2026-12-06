@@ -1,4 +1,4 @@
-version: 3
+version: 7
 confidence_threshold: 0.75
 safety_patterns:
 - \bfire alarm\b

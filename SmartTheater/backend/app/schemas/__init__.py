@@ -583,13 +583,22 @@ class AdminAnalyticsResponse(BaseModel):
     total_bookings: int
     net_revenue: float
     average_occupancy: float
+    revpas: float = 0.0
     open_support_tickets: int
     high_priority_tickets: int
+    escalated_tickets: int = 0
+    total_tickets: int = 0
     ai_triage_accuracy: float | str
     ai_triage_insufficient_data: bool = True
     ai_triage_status: str = "insufficient_data"
     ai_triage_reviewed_count: int = 0
+    staff_correction_rate: float = 0.0
+    sla_compliance: dict = {}
+    routing_share: dict = {}
+    accuracy_trend: List[dict] = []
+    ticket_volume_by_category: List[dict] = []
     booking_trend: List[dict]
     category_distribution: List[dict]
     movie_stats: List[dict]
     sentiment_distribution: dict
+    date_range: dict = {}

@@ -1231,3 +1231,49 @@ def test_phase_b5_state_machine_gemini_fallback_admin_ops_and_ws(client, seeded_
         ticket_classifier.load_model()
 
 
+def test_phase_b6_analytics_revpas_routing_sla_trend_and_csv_export(client):
+    from datetime import datetime, timedelta, timezone
+
+    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+    hc = {"Authorization": f"Bearer {cust['access_token']}"}
+    hs = {"Authorization": f"Bearer {staff['access_token']}"}
+
+    # Customer blocked from analytics and CSV export
+    assert client.get("/api/admin/analytics", headers=hc).status_code == 403
+    assert client.get("/api/admin/analytics/export", headers=hc).status_code == 403
+
+    today = datetime.now(timezone.utc).date()
+    start_str = (today - timedelta(days=7)).isoformat()
+    end_str = today.isoformat()
+
+    res = client.get(f"/api/admin/analytics?start_date={start_str}&end_date={end_str}", headers=hs)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["revpas"] >= 0.0
+    assert body["total_tickets"] >= 4
+    assert "sla_compliance" in body and "compliance_rate_pct" in body["sla_compliance"]
+    assert "routing_share" in body and "auto_routed_count" in body["routing_share"]
+    assert "staff_correction_rate" in body
+    assert isinstance(body["accuracy_trend"], list)
+
+    cats = [c["category"] for c in body["ticket_volume_by_category"]]
+    assert set(cats) == {"Booking", "Discounts", "Payment", "Refund", "Seating", "Technical Issues"}
+
+    # Alias matches
+    alias = client.get(f"/api/analytics/dashboard?start_date={start_str}&end_date={end_str}", headers=hs)
+    assert alias.status_code == 200
+    assert alias.json()["revpas"] == body["revpas"]
+
+    # CSV export
+    csv_res = client.get(f"/api/admin/analytics/export?start_date={start_str}&end_date={end_str}", headers=hs)
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers["content-type"]
+    text_csv = csv_res.text
+    assert "revpas" in text_csv
+    assert "sla_compliance_pct" in text_csv
+    for expected_cat in ("Booking", "Discounts", "Payment", "Refund", "Seating", "Technical Issues"):
+        assert expected_cat in text_csv
+
+
+

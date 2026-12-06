@@ -88,3 +88,8 @@ This document records backend API contract additions and fixes for the frontend 
 - **Admin ML Ops & Dynamic Rules:**
   - `GET /api/admin/model/metrics`, `GET /api/admin/feedback/export?format=csv|jsonl`, `POST /api/admin/model/retrain` (promotes only if accuracy >= active), `GET/PUT /api/admin/rules` (YAML persisted + `RulesConfigVersion` audit history).
 
+## Phase B6 Updates (Analytics Expansion & CSV Export)
+- `GET /api/admin/analytics` and `GET /api/analytics/dashboard` now support `start_date` and `end_date` (ISO date/datetime) query parameters in addition to `days`.
+- Added fields to `AdminAnalyticsResponse`: `revpas`, `escalated_tickets`, `total_tickets`, `staff_correction_rate`, `sla_compliance`, `routing_share`, `accuracy_trend`, `ticket_volume_by_category` (always covering the 6 canonical categories), and `date_range`.
+- Added `GET /api/admin/analytics/export` streaming a CSV report covering summary KPIs, RevPAS, SLA compliance, routing split, 6-category ticket volume, and per-movie stats.
+
