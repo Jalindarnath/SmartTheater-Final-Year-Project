@@ -143,6 +143,14 @@ def test_booking_payment_discount_and_refund_flow(client, seeded_db):
     avail_ids = [s["id"] for s in seats if s["status"] == "Available"][:2]
     assert len(avail_ids) == 2
 
+    # Acquire Redis locks first (Phase B4 requires live locks for booking)
+    lock_res = client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=headers,
+        json={"seat_ids": avail_ids},
+    )
+    assert lock_res.status_code == 200
+
     # Create Pending booking with SMART50 discount
     book_res = client.post(
         "/api/bookings",
@@ -771,6 +779,152 @@ def test_phase_b3_atomic_redis_locks_rollback_expiry_and_concurrency(client, see
         json={"seat_ids": [s2["id"]]},
     )
     assert down_res.status_code == 503
+
+
+def test_phase_b4_razorpay_order_verify_webhook_ticket_late_payment_and_refund_approval(client, seeded_db, fake_redis):
+    import hashlib
+    import hmac
+    import json
+    from app.services import payment_service
+
+    c1 = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    ).json()
+    c2 = client.post(
+        "/api/auth/login",
+        json={"email": "riya.patel@gmail.com", "password": "Demo@1234"},
+    ).json()
+    staff = client.post(
+        "/api/auth/login",
+        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+    ).json()
+    h1 = {"Authorization": f"Bearer {c1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {c2['access_token']}"}
+    hs = {"Authorization": f"Bearer {staff['access_token']}"}
+
+    movies = client.get("/api/movies").json()
+    wild = next(m for m in movies if m["title"] == "The Wild Within")
+    show_id = client.get(f"/api/movies/{wild['id']}/shows").json()[-1]["id"]
+    seats = client.get(f"/api/shows/{show_id}/seats").json()
+    s1, s2 = seats[0], seats[1]
+
+    # 1. Booking without locks is rejected (409)
+    no_lock = client.post(
+        "/api/bookings",
+        headers=h1,
+        json={
+            "show_id": show_id,
+            "seat_ids": [s1["id"]],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+        },
+    )
+    assert no_lock.status_code == 409
+
+    # 2. Lock -> Create Booking -> Payment Order -> Booking_Pending
+    assert client.post(f"/api/shows/{show_id}/seat-locks", headers=h1, json={"seat_ids": [s1["id"]]}).status_code == 200
+    bk = client.post(
+        "/api/bookings",
+        headers=h1,
+        json={
+            "show_id": show_id,
+            "seat_ids": [s1["id"]],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+        },
+    ).json()
+    order = client.post(f"/api/bookings/{bk['id']}/payment-order", headers=h1)
+    assert order.status_code == 200
+    order_id = order.json()["razorpay_order_id"]
+    assert next(s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["id"] == s1["id"])["status"] == "Booking_Pending"
+
+    # 3. Invalid signature rejected (400)
+    bad_verify = client.post(
+        "/api/payments/verify",
+        headers=h1,
+        json={
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": "pay_test_001",
+            "razorpay_signature": "bad_sig",
+        },
+    )
+    assert bad_verify.status_code == 400
+
+    # 4. Valid HMAC signature confirms booking, sets Booked, releases Redis lock, enables e-ticket
+    secret = payment_service.get_key_secret()
+    pay_id = "pay_test_valid_001"
+    sig = hmac.new(secret.encode(), f"{order_id}|{pay_id}".encode(), hashlib.sha256).hexdigest()
+    good_verify = client.post(
+        "/api/payments/verify",
+        headers=h1,
+        json={
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": pay_id,
+            "razorpay_signature": sig,
+        },
+    )
+    assert good_verify.status_code == 200
+    assert good_verify.json()["status"] == "Confirmed"
+    assert fake_redis.get(f"lock:show:{show_id}:seat:{s1['seat_label']}") is None
+
+    ticket = client.get(f"/api/bookings/{bk['id']}/ticket", headers=h1)
+    assert ticket.status_code == 200
+    assert ticket.json()["reference"] == bk["reference"]
+    assert "<svg" in ticket.json()["qr_svg"]
+
+    # 5. Webhook idempotency: duplicate payment.captured returns already_processed
+    wh_payload = json.dumps({
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id}}},
+    }).encode()
+    wh_sig = hmac.new(payment_service.get_webhook_secret().encode(), wh_payload, hashlib.sha256).hexdigest()
+    wh_res = client.post("/api/payments/webhook", content=wh_payload, headers={"X-Razorpay-Signature": wh_sig})
+    assert wh_res.status_code == 200 and wh_res.json()["status"] == "already_processed"
+
+    # 6. Cancel creates Pending RefundRequest (not auto-refunded), staff approves -> Refunded
+    assert client.post(f"/api/bookings/{bk['id']}/cancel", headers=h1).status_code == 200
+    refunds = client.get("/api/refund-requests?status=Pending", headers=hs).json()
+    rr = next(r for r in refunds if r["booking_id"] == bk["id"])
+    approved = client.patch(
+        f"/api/refund-requests/{rr['id']}",
+        headers=hs,
+        json={"action": "approve", "note": "Approved after cancellation"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "Approved"
+    assert approved.json()["approved_by"] == staff["user_id"]
+    assert approved.json()["razorpay_refund_id"].startswith("rfnd_mock_")
+
+    # 7. Late payment after expiry when seat was taken -> flagged RefundRequest
+    assert client.post(f"/api/shows/{show_id}/seat-locks", headers=h1, json={"seat_ids": [s2["id"]]}).status_code == 200
+    bk2 = client.post(
+        "/api/bookings",
+        headers=h1,
+        json={
+            "show_id": show_id,
+            "seat_ids": [s2["id"]],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+        },
+    ).json()
+    order2 = client.post(f"/api/bookings/{bk2['id']}/payment-order", headers=h1).json()["razorpay_order_id"]
+
+    # Simulate lock expiry and Customer 2 claiming s2
+    fake_redis.delete(f"lock:show:{show_id}:seat:{s2['seat_label']}")
+    assert client.post(f"/api/shows/{show_id}/seat-locks", headers=h2, json={"seat_ids": [s2["id"]]}).status_code == 200
+
+    late_pay_id = "pay_late_002"
+    late_sig = hmac.new(secret.encode(), f"{order2}|{late_pay_id}".encode(), hashlib.sha256).hexdigest()
+    late_res = client.post(
+        "/api/payments/verify",
+        headers=h1,
+        json={"razorpay_order_id": order2, "razorpay_payment_id": late_pay_id, "razorpay_signature": late_sig},
+    )
+    assert late_res.status_code == 200
+    assert late_res.json()["flagged_for_refund_review"] is True
+    late_rr = seeded_db.query(RefundRequest).filter(RefundRequest.booking_id == bk2["id"]).first()
+    assert late_rr is not None and late_rr.flagged_for_review is True and late_rr.status == RefundStatus.pending
 
 
 def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):

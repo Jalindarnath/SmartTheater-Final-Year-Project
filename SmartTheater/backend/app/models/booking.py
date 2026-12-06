@@ -162,6 +162,8 @@ class RefundRequest(Base):
     )
     approved_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     reason = Column(Text, nullable=True)
+    flagged_for_review = Column(Boolean, nullable=False, default=False)
+    razorpay_refund_id = Column(String(100), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),

@@ -210,6 +210,21 @@ def reconcile_expired_show_seats(db: Session, show_id: Optional[str] = None) -> 
                 reset_count += 1
 
     if reset_count > 0:
+        from app.models.booking import Booking, BookingItem, BookingStatus
+        expired_seat_ids = {ss.seat_id for ss in candidates if ss.status == ShowSeatStatus.available}
+        if expired_seat_ids:
+            pending_bookings = (
+                db.query(Booking)
+                .join(BookingItem, BookingItem.booking_id == Booking.id)
+                .filter(
+                    Booking.status == BookingStatus.pending,
+                    BookingItem.seat_id.in_(expired_seat_ids),
+                )
+                .distinct()
+                .all()
+            )
+            for bk in pending_bookings:
+                bk.status = BookingStatus.expired
         db.commit()
     return reset_count
 

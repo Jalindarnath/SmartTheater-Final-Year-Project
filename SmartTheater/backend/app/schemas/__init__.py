@@ -323,7 +323,7 @@ class BookingCreateRequest(BaseModel):
     seat_ids: List[str] = Field(..., min_length=1, max_length=10)
     contact_email: EmailStr
     contact_mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
-    payment_method: str = Field(..., pattern=r'^(upi|card|netbanking|simulated)$')
+    payment_method: str = Field("upi", pattern=r'^(upi|card|netbanking|simulated)$')
     upi_id: Optional[str] = None
     discount_code: Optional[str] = None
 
@@ -388,6 +388,56 @@ class PaymentSimulateRequest(BaseModel):
     razorpay_order_id: Optional[str] = None
     razorpay_payment_id: Optional[str] = None
     signature_verified: Optional[bool] = None
+
+
+class PaymentOrderResponse(BaseModel):
+    booking_id: str
+    razorpay_order_id: str
+    amount: float
+    amount_paise: int
+    currency: str = "INR"
+    key_id: str
+    is_mock: bool
+
+
+class PaymentVerifyRequest(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class ETicketResponse(BaseModel):
+    booking_id: str
+    reference: str
+    status: str
+    movie_title: Optional[str] = None
+    theater_name: Optional[str] = None
+    screen_number: Optional[int] = None
+    show_datetime: Optional[datetime] = None
+    seats: List[str] = []
+    total_amount: float
+    qr_payload: str
+    qr_svg: str
+
+
+class RefundRequestResponse(BaseModel):
+    id: str
+    booking_id: str
+    amount: float
+    status: str
+    approved_by: Optional[str] = None
+    reason: Optional[str] = None
+    flagged_for_review: bool = False
+    razorpay_refund_id: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class RefundDecisionRequest(BaseModel):
+    action: str = Field(..., pattern=r'^(approve|reject)$')
+    note: Optional[str] = None
 
 
 # ══════════════════════════════════════════════════════════════

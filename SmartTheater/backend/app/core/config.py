@@ -73,12 +73,14 @@ class Settings:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     EMBEDDING_MODEL_NAME: str = os.getenv("EMBEDDING_MODEL_NAME", "all-MiniLM-L6-v2")
 
-    # Payments
+    # Payments & Booking Fees
     RAZORPAY_KEY_ID: str = os.getenv("RAZORPAY_KEY_ID", "")
     RAZORPAY_KEY_SECRET: str = os.getenv("RAZORPAY_KEY_SECRET", "")
     RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
     MOCK_PAYMENTS: bool = os.getenv("MOCK_PAYMENTS", "true").lower() == "true"
     SIMULATED_PAYMENT: bool = MOCK_PAYMENTS
+    DEFAULT_CONVENIENCE_FEE: float = float(os.getenv("DEFAULT_CONVENIENCE_FEE", "40.0"))
+    DEFAULT_GST_RATE: float = float(os.getenv("DEFAULT_GST_RATE", "0.18"))
 
     # Support SLA & Email
     AUTO_CLOSE_HOURS: int = int(os.getenv("AUTO_CLOSE_HOURS", "72"))

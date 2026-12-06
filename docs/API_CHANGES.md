@@ -50,6 +50,15 @@ This document records backend API contract additions and fixes for the frontend 
 - Kept `POST /api/shows/{show_id}/seats/lock` and `POST /api/shows/{show_id}/seats/unlock` as aliases.
 - Added automatic expiry reconciliation on seat-map reads (`GET /api/shows/{id}/seats`) and via a 30-second background sweep in FastAPI `lifespan`.
 
+## Phase B4 Updates (Payments, Webhooks, E-Tickets, Refunds)
+- `POST /api/bookings` now requires caller to hold live Redis seat locks (`409` if missing); `payment_method` defaults to `"upi"`.
+- Added `POST /api/bookings/{booking_id}/payment-order` (creates Razorpay/mock order, sets seats to `Booking_Pending`).
+- Added `POST /api/payments/verify` (HMAC-SHA256 verification, atomic confirmation + lock release, or late-payment `RefundRequest` flagging) and `POST /api/payments/webhook` (idempotent `payment.captured` / `payment.failed`).
+- Added `GET /api/bookings/{booking_id}/ticket` returning e-ticket details + QR SVG for `Confirmed` bookings.
+- `GET /api/bookings` supports `?filter=upcoming|past|cancelled`.
+- `POST /api/bookings/{booking_id}/cancel` creates a `Pending` `RefundRequest` (no automatic refund).
+- Added `GET /api/refund-requests` and `PATCH /api/refund-requests/{id}` (`approve` / `reject`) for `Support Staff` / `Administrator`.
+
 4. **Bookings (`POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`)**
    - `POST /api/bookings` strictly requires `contact_email`, `contact_mobile` (not `customer_email`/`customer_mobile`), and valid UUIDs for `show_id` and `seat_ids` (seat labels like `"H7"` are rejected with `422`).
    - `BookingItemResponse` now includes `show_id` and `seat_id` UUIDs alongside `seat_label`, `seat_type`, `price`.

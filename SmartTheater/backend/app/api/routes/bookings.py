@@ -1,58 +1,84 @@
 """
-Booking routes: create booking, list bookings, cancel booking.
-
-Critical concurrency protection:
-- Uses SELECT FOR UPDATE (with_for_update()) to lock show_seat rows during booking.
-- UNIQUE constraint on (show_id, seat_id) in show_seats provides DB-level guarantee.
-- Temporary pre-booking holds are delegated to Redis (no locked_until column).
+Booking routes: create (requires Redis locks), payment-order, e-ticket, list/filter, cancel.
 """
 
+import hashlib
 import uuid
-from datetime import datetime, timezone, timedelta
-from typing import List
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
 
+from app.api.dependencies import get_current_user
+from app.core.config import settings
 from app.db.session import get_db
-from app.models.user import User
-from app.models.theater import Show, ShowSeat, ShowSeatStatus, Screen
 from app.models.booking import (
-    Booking, BookingItem, BookingStatus,
-    Payment, PaymentStatus,
-    RefundRequest, RefundStatus,
+    Booking,
+    BookingItem,
+    BookingStatus,
     DiscountCode,
+    Payment,
+    PaymentStatus,
+    RefundRequest,
+    RefundStatus,
 )
+from app.models.theater import Screen, Show, ShowSeat, ShowSeatStatus
+from app.models.user import User
 from app.schemas import (
-    BookingCreateRequest, BookingResponse, BookingItemResponse,
+    BookingCreateRequest,
+    BookingItemResponse,
+    BookingResponse,
+    ETicketResponse,
+    PaymentOrderResponse,
     PaymentSimulateRequest,
 )
-from app.api.dependencies import get_current_user
-from app.services import seat_lock_service
+from app.services import email_service, payment_service, seat_lock_service
 from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
-    """Normalize naive datetimes (e.g. from SQLite tests) to UTC-aware."""
     if dt is None:
         return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _generate_booking_reference(created_at: datetime) -> str:
-    """Generate a human-readable reference like ST-261016-0842."""
     date_part = created_at.strftime("%d%m%y")
     random_part = str(uuid.uuid4().int)[:4]
     return f"ST-{date_part}-{random_part}"
 
 
+def _build_qr_svg(payload_str: str) -> str:
+    """Deterministic compact SVG QR-style matrix generated from booking signature."""
+    digest = hashlib.sha256(payload_str.encode("utf-8")).digest()
+    cells = []
+    size = 10
+    for r in range(size):
+        for c in range(size):
+            # Keep 3 finder corners deterministic
+            in_tl = r < 3 and c < 3
+            in_tr = r < 3 and c >= size - 3
+            in_bl = r >= size - 3 and c < 3
+            if in_tl or in_tr or in_bl:
+                filled = True
+            else:
+                bit = digest[(r * size + c) % len(digest)] & 1
+                filled = bool(bit)
+            if filled:
+                cells.append(f'<rect x="{c * 10}" y="{r * 10}" width="9" height="9" fill="#0f172a"/>')
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="160" height="160">'
+        '<rect width="100" height="100" fill="#ffffff"/>'
+        + "".join(cells)
+        + "</svg>"
+    )
+
+
 def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
-    """Convert a Booking ORM object to BookingResponse, adding show/movie info."""
     movie_title = None
     show_datetime = None
     theater_name = None
@@ -60,10 +86,15 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
 
     if booking.items:
         first_item = booking.items[0]
-        show = db.query(Show).options(
-            joinedload(Show.screen).joinedload(Screen.theater),
-            joinedload(Show.movie),
-        ).filter(Show.id == first_item.show_id).first()
+        show = (
+            db.query(Show)
+            .options(
+                joinedload(Show.screen).joinedload(Screen.theater),
+                joinedload(Show.movie),
+            )
+            .filter(Show.id == first_item.show_id)
+            .first()
+        )
         if show:
             movie_title = show.movie.title
             show_datetime = show.show_datetime
@@ -103,6 +134,113 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
     )
 
 
+def finalize_verified_payment(
+    db: Session,
+    *,
+    razorpay_order_id: str,
+    razorpay_payment_id: str,
+) -> tuple[Booking, bool, bool]:
+    """
+    Transactional payment finalization shared by /payments/verify and /payments/webhook.
+    Returns (booking, already_processed, flagged_late_refund).
+    """
+    payment = db.query(Payment).filter(Payment.razorpay_order_id == razorpay_order_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment order not found.")
+
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items))
+        .filter(Booking.id == payment.booking_id)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+
+    if payment.status == PaymentStatus.success and booking.status == BookingStatus.confirmed:
+        return booking, True, False
+
+    items = booking.items
+    seat_ids = [item.seat_id for item in items]
+    show_id = items[0].show_id if items else None
+
+    if show_id and seat_ids:
+        show_seats = (
+            db.query(ShowSeat)
+            .options(joinedload(ShowSeat.seat))
+            .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(seat_ids))
+            .with_for_update()
+            .all()
+        )
+    else:
+        show_seats = []
+
+    active_locks = seat_lock_service.get_locked_seat_labels(show_id) if show_id else {}
+
+    # Determine if all seats are still confirmable for this booking
+    seats_confirmable = True
+    for ss in show_seats:
+        holder = active_locks.get(ss.seat.seat_label)
+        if ss.status in (ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending):
+            if holder is not None and holder != booking.user_id:
+                seats_confirmable = False
+                break
+        elif ss.status == ShowSeatStatus.available:
+            # Lock expired: allow confirmation ONLY if nobody else acquired the seat
+            if holder is not None and holder != booking.user_id:
+                seats_confirmable = False
+                break
+        else:
+            seats_confirmable = False
+            break
+
+    payment.status = PaymentStatus.success
+    payment.razorpay_payment_id = razorpay_payment_id
+    payment.signature_verified = True
+
+    if seats_confirmable:
+        for ss in show_seats:
+            ss.status = ShowSeatStatus.booked
+            ss.booked_by_booking_id = booking.id
+        booking.status = BookingStatus.confirmed
+        db.commit()
+        db.refresh(booking)
+
+        if show_id and show_seats:
+            try:
+                seat_lock_service.release_seat_locks(
+                    show_id,
+                    [ss.seat.seat_label for ss in show_seats],
+                    owner_id=booking.user_id,
+                )
+            except seat_lock_service.RedisUnavailableError:
+                pass
+        return booking, False, False
+
+    # Late payment after expiry where seats were taken -> flag RefundRequest for review
+    booking.status = BookingStatus.expired
+    db.add(RefundRequest(
+        id=str(uuid.uuid4()),
+        booking_id=booking.id,
+        amount=booking.total_amount,
+        status=RefundStatus.pending,
+        flagged_for_review=True,
+        reason="Late payment captured after seat hold expired; seats no longer available.",
+    ))
+    db.commit()
+    db.refresh(booking)
+
+    email_service.send_email(
+        to_email=booking.contact_email,
+        subject=f"SmartTheater Booking {booking.reference} — Refund Review Initiated",
+        body=(
+            f"Your payment for {booking.reference} arrived after your seat hold expired and the seats "
+            f"were no longer available. A refund request of ₹{booking.total_amount:.2f} has been flagged for review."
+        ),
+    )
+    return booking, False, True
+
+
 @router.post("", response_model=BookingResponse, status_code=201)
 def create_booking(
     payload: BookingCreateRequest,
@@ -110,19 +248,30 @@ def create_booking(
     db: Session = Depends(get_db),
 ):
     """
-    Create a new Pending booking and a Pending Payment record with Razorpay order ID.
-    Temporary seat holds are managed externally in Redis.
+    Create a Pending booking. Requires that the caller owns live Redis locks for every seat.
+    Computes ticket total, convenience fee, GST, and optional discount code server-side.
     """
-    show = db.query(Show).options(
-        joinedload(Show.screen).joinedload(Screen.theater),
-        joinedload(Show.movie),
-    ).filter(Show.id == payload.show_id, Show.is_active == True).first()
+    show = (
+        db.query(Show)
+        .options(
+            joinedload(Show.screen).joinedload(Screen.theater),
+            joinedload(Show.movie),
+        )
+        .filter(Show.id == payload.show_id, Show.is_active == True)
+        .first()
+    )
     if not show:
         raise HTTPException(status_code=404, detail="Show not found or no longer active.")
 
     seat_ids = list(dict.fromkeys(payload.seat_ids))
 
-    seat_lock_service.reconcile_expired_show_seats(db, show_id=show.id)
+    try:
+        seat_lock_service.reconcile_expired_show_seats(db, show_id=show.id)
+        active_locks = seat_lock_service.get_locked_seat_labels(show.id)
+        if not seat_lock_service.is_redis_healthy():
+            raise seat_lock_service.RedisUnavailableError("Redis is unavailable.")
+    except seat_lock_service.RedisUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     show_seats = (
         db.query(ShowSeat)
@@ -131,49 +280,37 @@ def create_booking(
         .with_for_update()
         .all()
     )
-
     if len(show_seats) != len(seat_ids):
         raise HTTPException(status_code=400, detail="One or more seat IDs are invalid for this show.")
 
-    active_locks = seat_lock_service.get_locked_seat_labels(show.id)
-    unavailable = []
-    for ss in show_seats:
-        if ss.status == ShowSeatStatus.available:
-            continue
-        if (
-            ss.status == ShowSeatStatus.locked_temporary
-            and active_locks.get(ss.seat.seat_label) == current_user.id
-        ):
-            continue
-        unavailable.append(ss.seat.seat_label)
+    missing_locks = [
+        ss.seat.seat_label
+        for ss in show_seats
+        if active_locks.get(ss.seat.seat_label) != current_user.id
+    ]
+    if missing_locks:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Caller must hold live Redis locks for all requested seats before booking.",
+                "unlocked_or_expired_seats": missing_locks,
+            },
+        )
 
+    unavailable = [
+        ss.seat.seat_label
+        for ss in show_seats
+        if ss.status not in (ShowSeatStatus.available, ShowSeatStatus.locked_temporary)
+    ]
     if unavailable:
         raise HTTPException(
             status_code=409,
             detail={
-                "message": "Seats are no longer available. Please re-select your seats.",
+                "message": "Seats are no longer available for booking.",
                 "unavailable_seats": unavailable,
             },
         )
 
-    seat_labels = [ss.seat.seat_label for ss in show_seats]
-    try:
-        acquired, conflict_labels, _ = seat_lock_service.acquire_seat_locks(
-            show.id, seat_labels, current_user.id
-        )
-    except seat_lock_service.RedisUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    if not acquired:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": "One or more seats are currently held by another user.",
-                "unavailable_seats": conflict_labels,
-            },
-        )
-
-    # Server-side pricing
     ticket_amount = 0.0
     seat_price_map: dict[str, tuple] = {}
     for ss in show_seats:
@@ -181,11 +318,11 @@ def create_booking(
         ticket_amount += ss.price
         seat_price_map[ss.seat_id] = (ss.price, seat.seat_type.value, seat.seat_label)
 
-    convenience_fee = show.convenience_fee
-    gst_amount = round(convenience_fee * show.gst_rate, 2)
+    convenience_fee = show.convenience_fee if show.convenience_fee is not None else settings.DEFAULT_CONVENIENCE_FEE
+    gst_rate = show.gst_rate if show.gst_rate is not None else settings.DEFAULT_GST_RATE
+    gst_amount = round(convenience_fee * gst_rate, 2)
     subtotal = round(ticket_amount + convenience_fee + gst_amount, 2)
 
-    # Optional discount code validation
     now_utc = datetime.now(timezone.utc)
     discount_code_obj = None
     discount_amount = 0.0
@@ -215,11 +352,9 @@ def create_booking(
                 discount_amount = min(discount_amount, discount_code_obj.max_discount)
         elif discount_code_obj.discount_amount:
             discount_amount = min(discount_code_obj.discount_amount, ticket_amount)
-
         discount_code_obj.times_used += 1
 
     total_amount = round(max(0.0, subtotal - discount_amount), 2)
-
     booking_id = str(uuid.uuid4())
     reference = _generate_booking_reference(now_utc)
 
@@ -252,15 +387,14 @@ def create_booking(
             price=price,
         ))
 
-    payment = Payment(
+    db.add(Payment(
         booking_id=booking_id,
         amount=total_amount,
         status=PaymentStatus.pending,
         razorpay_order_id=f"order_{uuid.uuid4().hex[:14]}",
         signature_verified=False,
-        is_simulated=True,
-    )
-    db.add(payment)
+        is_simulated=settings.MOCK_PAYMENTS,
+    ))
 
     try:
         db.commit()
@@ -269,10 +403,66 @@ def create_booking(
         db.rollback()
         raise HTTPException(
             status_code=409,
-            detail="Booking failed: one or more seats were already reserved. Please re-select.",
+            detail="Booking failed: one or more seats were already reserved.",
         )
 
     return _booking_to_response(booking, db)
+
+
+@router.post("/{booking_id}/payment-order", response_model=PaymentOrderResponse)
+def create_payment_order(
+    booking_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create a Razorpay (or mock) order and transition ShowSeats to Booking_Pending."""
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.payment))
+        .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking.status != BookingStatus.pending:
+        raise HTTPException(status_code=409, detail=f"Booking is in '{booking.status.value}' state.")
+
+    try:
+        order = payment_service.create_order(amount_inr=booking.total_amount, receipt=booking.reference)
+    except payment_service.PaymentProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    payment = booking.payment
+    if not payment:
+        payment = Payment(booking_id=booking.id, amount=booking.total_amount, status=PaymentStatus.pending)
+        db.add(payment)
+
+    payment.razorpay_order_id = order["id"]
+    payment.is_simulated = bool(order.get("is_mock", False))
+
+    if booking.items:
+        show_id = booking.items[0].show_id
+        seat_ids = [item.seat_id for item in booking.items]
+        show_seats = (
+            db.query(ShowSeat)
+            .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(seat_ids))
+            .all()
+        )
+        for ss in show_seats:
+            if ss.status in (ShowSeatStatus.available, ShowSeatStatus.locked_temporary):
+                ss.status = ShowSeatStatus.booking_pending
+
+    db.commit()
+
+    return PaymentOrderResponse(
+        booking_id=booking.id,
+        razorpay_order_id=order["id"],
+        amount=booking.total_amount,
+        amount_paise=int(order["amount"]),
+        currency=order.get("currency", "INR"),
+        key_id=order["key_id"],
+        is_mock=bool(order.get("is_mock", False)),
+    )
 
 
 @router.post("/{booking_id}/pay", response_model=BookingResponse)
@@ -282,13 +472,10 @@ def simulate_payment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """
-    Confirm or fail payment for a Pending booking.
-    On success, verifies seats are still available under row lock, marks seats booked,
-    sets signature_verified, and moves booking to Confirmed.
-    """
+    """Demo/legacy simulated payment endpoint for Pending bookings."""
     booking = (
         db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.payment))
         .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
         .first()
     )
@@ -301,58 +488,41 @@ def simulate_payment(
     if not payment:
         raise HTTPException(status_code=500, detail="Payment record missing.")
 
-    now = datetime.now(timezone.utc)
-
     if payload.simulate_outcome == "success":
-        items = booking.items
-        seat_ids = [item.seat_id for item in items]
-        show_id = items[0].show_id if items else None
-        if show_id and seat_ids:
-            show_seats = (
-                db.query(ShowSeat)
-                .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(seat_ids))
-                .with_for_update()
-                .all()
-            )
-            if any(
-                ss.status not in (
-                    ShowSeatStatus.available,
-                    ShowSeatStatus.locked_temporary,
-                    ShowSeatStatus.booking_pending,
-                )
-                for ss in show_seats
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="One or more seats were booked by another user before payment completed.",
-                )
-            for ss in show_seats:
-                ss.status = ShowSeatStatus.booked
-                ss.booked_by_booking_id = booking_id
+        order_id = payload.razorpay_order_id or payment.razorpay_order_id
+        payment_id = payload.razorpay_payment_id or f"pay_mock_{uuid.uuid4().hex[:12]}"
+        booking, _, _ = finalize_verified_payment(
+            db,
+            razorpay_order_id=order_id,
+            razorpay_payment_id=payment_id,
+        )
+        return _booking_to_response(booking, db)
 
-        booking.status = BookingStatus.confirmed
-        payment.status = PaymentStatus.success
-        payment.razorpay_order_id = payload.razorpay_order_id or payment.razorpay_order_id
-        payment.razorpay_payment_id = payload.razorpay_payment_id or f"pay_{uuid.uuid4().hex[:14]}"
-        payment.signature_verified = True if payload.signature_verified is None else payload.signature_verified
+    # Failure: release seats & cancel booking
+    now = datetime.now(timezone.utc)
+    booking.status = BookingStatus.cancelled
+    booking.cancelled_at = now
+    payment.status = PaymentStatus.failed
+    payment.signature_verified = False
+    payment.failure_reason = "Simulated payment failure"
 
-    else:
-        booking.status = BookingStatus.cancelled
-        payment.status = PaymentStatus.failed
-        payment.signature_verified = False
-        payment.failure_reason = "Simulated payment failure (demonstration)"
-        booking.cancelled_at = now
+    if booking.items:
+        show_id = booking.items[0].show_id
+        seat_ids = [item.seat_id for item in booking.items]
+        db.query(ShowSeat).filter(
+            ShowSeat.show_id == show_id,
+            ShowSeat.seat_id.in_(seat_ids),
+            ShowSeat.status.in_([ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending]),
+        ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
 
     db.commit()
     db.refresh(booking)
 
-    # Release Redis temporary locks if any were held for a pending booking
-    items = booking.items
-    if items:
+    if booking.items:
         try:
             seat_lock_service.release_seat_locks(
-                items[0].show_id,
-                [item.seat_label for item in items],
+                booking.items[0].show_id,
+                [item.seat_label for item in booking.items],
                 owner_id=current_user.id,
             )
         except seat_lock_service.RedisUnavailableError:
@@ -361,21 +531,82 @@ def simulate_payment(
     return _booking_to_response(booking, db)
 
 
+@router.get("/{booking_id}/ticket", response_model=ETicketResponse)
+def get_booking_ticket(
+    booking_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the digital e-ticket (reference + QR code) for a Confirmed booking."""
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items))
+        .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking.status != BookingStatus.confirmed:
+        raise HTTPException(status_code=409, detail="E-ticket is available only for Confirmed bookings.")
+
+    resp = _booking_to_response(booking, db)
+    seat_labels = [item.seat_label for item in booking.items]
+    qr_payload = f"SMARTTHEATER|{booking.reference}|{booking.id}|{','.join(seat_labels)}"
+    return ETicketResponse(
+        booking_id=booking.id,
+        reference=booking.reference,
+        status=booking.status.value,
+        movie_title=resp.movie_title,
+        theater_name=resp.theater_name,
+        screen_number=resp.screen_number,
+        show_datetime=resp.show_datetime,
+        seats=seat_labels,
+        total_amount=booking.total_amount,
+        qr_payload=qr_payload,
+        qr_svg=_build_qr_svg(qr_payload),
+    )
+
+
 @router.get("", response_model=List[BookingResponse])
 def list_my_bookings(
     response: Response,
+    booking_filter: Optional[str] = Query(None, alias="filter", pattern=r"^(upcoming|past|cancelled)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return all bookings for the currently authenticated customer."""
+    """Return bookings for the authenticated customer, with optional upcoming/past/cancelled filter."""
     q = (
         db.query(Booking)
         .filter(Booking.user_id == current_user.id)
         .options(joinedload(Booking.items))
         .order_by(Booking.created_at.desc())
     )
+    if booking_filter == "cancelled":
+        q = q.filter(Booking.status.in_([BookingStatus.cancelled, BookingStatus.expired]))
+        bookings = paginate_query(q, page=page, page_size=page_size, response=response)
+        return [_booking_to_response(b, db) for b in bookings]
+
+    if booking_filter in ("upcoming", "past"):
+        now = datetime.now(timezone.utc)
+        all_rows = q.filter(Booking.status.in_([BookingStatus.confirmed, BookingStatus.pending])).all()
+        filtered = []
+        for b in all_rows:
+            resp = _booking_to_response(b, db)
+            show_dt = _ensure_utc(resp.show_datetime)
+            is_upcoming = show_dt is None or show_dt > now
+            if (booking_filter == "upcoming" and is_upcoming) or (
+                booking_filter == "past" and not is_upcoming and b.status == BookingStatus.confirmed
+            ):
+                filtered.append(resp)
+        total = len(filtered)
+        offset = (page - 1) * page_size
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["X-Page"] = str(page)
+        response.headers["X-Page-Size"] = str(page_size)
+        return filtered[offset : offset + page_size]
+
     bookings = paginate_query(q, page=page, page_size=page_size, response=response)
     return [_booking_to_response(b, db) for b in bookings]
 
@@ -386,7 +617,6 @@ def get_booking(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Get a specific booking by ID (customer can only see their own)."""
     booking = (
         db.query(Booking)
         .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
@@ -405,13 +635,13 @@ def cancel_booking(
     db: Session = Depends(get_db),
 ):
     """
-    Cancel a Pending or Confirmed booking within the cancellation cutoff window.
-    Creates a Pending RefundRequest for paid bookings.
+    Cancel a Pending or Confirmed booking within the 2-hour cutoff window.
+    Resets seats to Available and creates a Pending RefundRequest for paid bookings.
     """
     booking = (
         db.query(Booking)
         .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
-        .options(joinedload(Booking.items))
+        .options(joinedload(Booking.items), joinedload(Booking.payment))
         .first()
     )
     if not booking:
@@ -444,9 +674,9 @@ def cancel_booking(
     booking.cancelled_at = datetime.now(timezone.utc)
 
     if booking.payment and booking.payment.status == PaymentStatus.success:
-        booking.payment.status = PaymentStatus.refunded
         refund_amount = max(0.0, round(booking.ticket_amount - booking.discount_amount, 2))
         db.add(RefundRequest(
+            id=str(uuid.uuid4()),
             booking_id=booking.id,
             amount=refund_amount,
             status=RefundStatus.pending,
@@ -456,13 +686,11 @@ def cancel_booking(
     db.commit()
     db.refresh(booking)
 
-    # Release Redis temporary locks if any were held for a pending booking
-    items = booking.items
-    if items:
+    if booking.items:
         try:
             seat_lock_service.release_seat_locks(
-                items[0].show_id,
-                [item.seat_label for item in items],
+                booking.items[0].show_id,
+                [item.seat_label for item in booking.items],
                 owner_id=current_user.id,
             )
         except seat_lock_service.RedisUnavailableError:

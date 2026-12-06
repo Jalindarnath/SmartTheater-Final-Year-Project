@@ -18,6 +18,8 @@ from app.api.routes import (
     auth,
     bookings,
     movies,
+    payments,
+    refunds,
     shows,
     support_tickets,
 )
@@ -40,7 +42,9 @@ OPENAPI_TAGS = [
     {"name": "Admin Operations", "description": "Administrator CRUD for movies, screens, shows, seat blocking, and discount codes."},
     {"name": "Movies & Shows", "description": "Browse movies, showtimes, and semantic search."},
     {"name": "Shows & Seats", "description": "Show seat map and Redis-backed temporary locks."},
-    {"name": "Bookings", "description": "Booking creation, payment verification, e-tickets, and cancellations."},
+    {"name": "Bookings", "description": "Booking creation, payment orders, e-tickets, and cancellations."},
+    {"name": "Payments", "description": "Razorpay signature verification and webhook handling."},
+    {"name": "Refunds", "description": "Staff/Administrator refund request approval workflow."},
     {"name": "Support Tickets", "description": "Customer support submission, ML triage, and staff queue."},
     {"name": "Admin Analytics", "description": "Platform operational and AI triage analytics."},
 ]
@@ -125,6 +129,8 @@ app.include_router(admin_operations.router, prefix="/api")
 app.include_router(movies.router, prefix="/api")
 app.include_router(shows.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")
+app.include_router(payments.router, prefix="/api")
+app.include_router(refunds.router, prefix="/api")
 app.include_router(support_tickets.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
 
