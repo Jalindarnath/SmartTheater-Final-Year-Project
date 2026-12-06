@@ -35,6 +35,7 @@ from app.models.theater import Show
 from app.models.user import User, UserRole
 from app.services.email_service import send_email
 from app.services.routing_service import CATEGORY_TO_DEPARTMENT
+from app.utils.crypto import encrypt_text
 from app.tickets.classifier import (
     ModelNotLoadedError,
     is_model_loaded,
@@ -335,7 +336,7 @@ def create_ticket_with_pipeline(
         related_booking_ref=(booking.reference if booking else related_booking_ref),
         subject=subject.strip(),
         description=description.strip(),
-        raw_text=raw_combined,
+        raw_text=encrypt_text(raw_combined),
         masked_text=masked_combined,
         category=category_enum,
         confidence=pred_confidence,
@@ -639,7 +640,27 @@ def sweep_tickets_sla_and_autoclose(db: Session, now: Optional[datetime] = None)
     if breached_count or autoclosed_count:
         db.commit()
 
-    return {"sla_breached": breached_count, "auto_closed": autoclosed_count}
+    purged = purge_expired_raw_ticket_text(db, now=now)
+    return {"sla_breached": breached_count, "auto_closed": autoclosed_count, "raw_text_purged": purged}
+
+
+def purge_expired_raw_ticket_text(db: Session, now: Optional[datetime] = None) -> int:
+    """Purge encrypted raw_text older than RAW_TEXT_RETENTION_DAYS (data retention policy)."""
+    now = now or datetime.now(timezone.utc)
+    retention_cutoff = now - timedelta(days=settings.RAW_TEXT_RETENTION_DAYS)
+    rows = (
+        db.query(SupportTicket)
+        .filter(
+            SupportTicket.raw_text.isnot(None),
+            SupportTicket.created_at <= retention_cutoff,
+        )
+        .all()
+    )
+    for t in rows:
+        t.raw_text = None
+    if rows:
+        db.commit()
+    return len(rows)
 
 
 def sort_staff_tickets(tickets: list[SupportTicket]) -> list[SupportTicket]:

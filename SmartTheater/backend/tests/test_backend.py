@@ -1276,4 +1276,92 @@ def test_phase_b6_analytics_revpas_routing_sla_trend_and_csv_export(client):
         assert expected_cat in text_csv
 
 
+def test_phase_10_readiness_encryption_privacy_rate_limit_and_prod_guards(client, seeded_db, fake_redis):
+    from datetime import datetime, timedelta, timezone
+    from app.core.config import Settings, validate_production_settings
+    from app.models.support_ticket import SupportTicket
+    from app.models.user import User
+    from app.services import seat_lock_service
+    from app.tickets.service import purge_expired_raw_ticket_text
+    from app.utils.crypto import decrypt_text
+    from app.utils.rate_limit import reset_rate_limits
+
+    # 1. /api/ready returns 200 when DB + Redis + SVM are healthy, 503 when Redis fails
+    assert client.get("/api/ready").status_code == 200
+
+    class _DownRedis:
+        def ping(self):
+            raise ConnectionError("down")
+
+    seat_lock_service.set_redis_client(_DownRedis())
+    try:
+        not_ready = client.get("/api/ready")
+        assert not_ready.status_code == 503
+        assert not_ready.json()["status"] == "not_ready"
+    finally:
+        seat_lock_service.set_redis_client(fake_redis)
+
+    # 2. Raw ticket text is encrypted at rest and purged past retention
+    login = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    hr = {"Authorization": f"Bearer {login['access_token']}"}
+    t_res = client.post(
+        "/api/support-tickets",
+        headers=hr,
+        json={
+            "subject": "Encrypted raw text check",
+            "description": "Contact riya.secret@gmail.com about voucher issue for tonight.",
+        },
+    )
+    assert t_res.status_code == 201
+    t_id = t_res.json()["id"]
+    t_row = seeded_db.query(SupportTicket).filter(SupportTicket.id == t_id).first()
+    assert t_row.raw_text is not None and t_row.raw_text.startswith("enc:v1:")
+    assert "riya.secret@gmail.com" not in t_row.raw_text
+    assert "riya.secret@gmail.com" in decrypt_text(t_row.raw_text)
+
+    t_row.created_at = datetime.now(timezone.utc) - timedelta(days=120)
+    seeded_db.commit()
+    assert purge_expired_raw_ticket_text(seeded_db) >= 1
+    seeded_db.refresh(t_row)
+    assert t_row.raw_text is None
+
+    # 3. GDPR export and anonymization (DELETE /auth/me)
+    exp = client.get("/api/auth/me/export", headers=hr)
+    assert exp.status_code == 200
+    assert exp.json()["user"]["email"] == "riya.patel@gmail.com"
+    assert len(exp.json()["support_tickets"]) >= 1
+
+    deleted = client.delete("/api/auth/me", headers=hr)
+    assert deleted.status_code == 200
+    assert client.get("/api/auth/me", headers=hr).status_code == 401
+    u_row = seeded_db.query(User).filter(User.id == login["user_id"]).first()
+    assert u_row.is_active is False and u_row.email.endswith("@anonymized.local")
+
+    # 4. Production startup validation rejects insecure dev defaults
+    bad_cfg = Settings()
+    bad_cfg.ENV = "production"
+    bad_cfg.TESTING = False
+    bad_cfg.SECRET_KEY = "smarttheater-dev-secret-key-change-in-production"
+    bad_cfg.TICKET_ENCRYPTION_KEY = ""
+    with pytest.raises(RuntimeError):
+        validate_production_settings(bad_cfg)
+
+    # 5. Rate limiting triggers 429 RATE_LIMITED with Retry-After
+    reset_rate_limits()
+    from app.core.config import settings as live_settings
+    orig_limit = live_settings.RATELIMIT_LOGIN_PER_MIN
+    live_settings.RATELIMIT_LOGIN_PER_MIN = 3
+    try:
+        for _ in range(3):
+            client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"})
+        limited = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"})
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "RATE_LIMITED"
+        assert "Retry-After" in limited.headers
+    finally:
+        live_settings.RATELIMIT_LOGIN_PER_MIN = orig_limit
+        reset_rate_limits()
+
+
+
 

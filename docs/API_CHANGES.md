@@ -93,3 +93,9 @@ This document records backend API contract additions and fixes for the frontend 
 - Added fields to `AdminAnalyticsResponse`: `revpas`, `escalated_tickets`, `total_tickets`, `staff_correction_rate`, `sla_compliance`, `routing_share`, `accuracy_trend`, `ticket_volume_by_category` (always covering the 6 canonical categories), and `date_range`.
 - Added `GET /api/admin/analytics/export` streaming a CSV report covering summary KPIs, RevPAS, SLA compliance, routing split, 6-category ticket volume, and per-movie stats.
 
+## Phase 10 Updates (Readiness, Rate Limits, Encryption & Customer Privacy)
+- Added `GET /api/ready` readiness probe (`200` when DB, Redis, and SVM classifier are all ready; `503` otherwise).
+- Added sliding/fixed-window rate limiting (`429 RATE_LIMITED` with `Retry-After`) on `POST /api/auth/login`, `POST /api/auth/forgot-password`, `POST /api/support-tickets`, `POST /api/shows/{id}/seat-locks` (+ `/seats/lock`), `POST /api/bookings/{id}/payment-order`, and `POST /api/payments/verify`.
+- `SupportTicket.raw_text` is encrypted at rest using Fernet (`TICKET_ENCRYPTION_KEY`) and automatically purged after `RAW_TEXT_RETENTION_DAYS` (default `90`).
+- Added GDPR customer privacy endpoints: `GET /api/auth/me/export` and `DELETE /api/auth/me` (anonymizes PII & revokes active token).
+

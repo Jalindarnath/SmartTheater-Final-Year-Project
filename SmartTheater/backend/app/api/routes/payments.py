@@ -8,17 +8,22 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import get_current_user
 from app.api.routes.bookings import finalize_verified_payment
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.booking import Booking, BookingStatus, Payment, PaymentStatus
 from app.models.theater import ShowSeat, ShowSeatStatus
 from app.models.user import User
 from app.schemas import PaymentVerifyRequest
 from app.services import payment_service, seat_lock_service
+from app.utils.rate_limit import rate_limit_dependency
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
 
-@router.post("/verify")
+@router.post(
+    "/verify",
+    dependencies=[Depends(rate_limit_dependency("payment_verify", lambda: settings.RATELIMIT_PAYMENT_PER_MIN, 60))],
+)
 def verify_payment(
     payload: PaymentVerifyRequest,
     current_user: User = Depends(get_current_user),

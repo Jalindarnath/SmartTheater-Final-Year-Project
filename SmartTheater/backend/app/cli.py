@@ -8,11 +8,15 @@ SmartTheater Backend CLI:
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import sys
 
 from app.core.security import hash_password
+from app.db import base as _db_base  # noqa: F401 - register all SQLAlchemy mappers
 from app.db.session import SessionLocal
+from app.models.booking import Booking, BookingStatus, Payment, PaymentStatus, RefundRequest, RefundStatus
+from app.models.theater import ShowSeat, ShowSeatStatus
 from app.models.user import User, UserRole
 from app.tickets.classifier import (
     ARTIFACTS_DIR,
@@ -117,6 +121,84 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
         db.close()
 
 
+def cmd_purge_raw_text(_args: argparse.Namespace) -> int:
+    from app.tickets.service import purge_expired_raw_ticket_text
+
+    db = SessionLocal()
+    try:
+        count = purge_expired_raw_ticket_text(db)
+        print(json.dumps({"raw_text_purged": count}))
+        return 0
+    finally:
+        db.close()
+
+
+def cmd_reconcile_payments(args: argparse.Namespace) -> int:
+    """Expire stale Pending bookings (> age_minutes) and reset unpaid Booking_Pending seats."""
+    db = SessionLocal()
+    try:
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=args.age_minutes)
+        stale_bookings = (
+            db.query(Booking)
+            .filter(Booking.status == BookingStatus.pending, Booking.created_at <= cutoff)
+            .all()
+        )
+        expired_refs: list[str] = []
+        for b in stale_bookings:
+            paid = (
+                db.query(Payment)
+                .filter(Payment.booking_id == b.id, Payment.status == PaymentStatus.success)
+                .first()
+            )
+            if paid:
+                continue
+            b.status = BookingStatus.expired
+            for item in b.items:
+                db.query(ShowSeat).filter(
+                    ShowSeat.show_id == item.show_id,
+                    ShowSeat.seat_id == item.seat_id,
+                    ShowSeat.status == ShowSeatStatus.booking_pending,
+                ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
+            expired_refs.append(b.reference)
+        if expired_refs:
+            db.commit()
+        print(json.dumps({"expired_count": len(expired_refs), "references": expired_refs}))
+        return 0
+    finally:
+        db.close()
+
+
+def cmd_refund_report(_args: argparse.Namespace) -> int:
+    """Output daily summary of unapproved Pending RefundRequests."""
+    db = SessionLocal()
+    try:
+        pending = (
+            db.query(RefundRequest)
+            .filter(RefundRequest.status == RefundStatus.pending)
+            .order_by(RefundRequest.created_at.asc())
+            .all()
+        )
+        summary = {
+            "pending_count": len(pending),
+            "flagged_count": sum(1 for r in pending if r.flagged_for_review),
+            "total_amount_inr": round(sum(float(r.amount or 0.0) for r in pending), 2),
+            "items": [
+                {
+                    "id": r.id,
+                    "booking_id": r.booking_id,
+                    "amount": r.amount,
+                    "flagged_for_review": bool(r.flagged_for_review),
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                }
+                for r in pending
+            ],
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+    finally:
+        db.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="SmartTheater Backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -132,6 +214,16 @@ def main(argv: list[str] | None = None) -> int:
     p_admin.add_argument("--password", required=True)
     p_admin.add_argument("--name", default="Platform Administrator")
     p_admin.set_defaults(func=cmd_create_admin)
+
+    p_purge = sub.add_parser("purge-raw-text", help="Purge expired encrypted ticket raw_text rows")
+    p_purge.set_defaults(func=cmd_purge_raw_text)
+
+    p_rec = sub.add_parser("reconcile-payments", help="Reconcile stale Pending bookings and release seats")
+    p_rec.add_argument("--age-minutes", type=int, default=15)
+    p_rec.set_defaults(func=cmd_reconcile_payments)
+
+    p_ref = sub.add_parser("refund-report", help="Print daily unapproved Pending refund requests report")
+    p_ref.set_defaults(func=cmd_refund_report)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

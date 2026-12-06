@@ -9,6 +9,7 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.routes import (
@@ -22,7 +23,7 @@ from app.api.routes import (
     refunds,
     shows,
 )
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.db.base import Base  # noqa – imports all models so metadata is populated
 from app.db.session import SessionLocal, engine
 from app.services import seat_lock_service
@@ -30,8 +31,9 @@ from app.tickets import classifier as ticket_classifier
 from app.tickets import routes as ticket_routes
 from app.tickets import service as ticket_service
 from app.utils.errors import RequestIDMiddleware, register_exception_handlers
+from app.utils.logging_config import configure_logging
 
-logging.basicConfig(level=logging.INFO)
+configure_logging(settings.LOG_FORMAT)
 logger = logging.getLogger(__name__)
 
 SWEEP_INTERVAL_SECONDS = 30
@@ -76,6 +78,7 @@ async def _seat_lock_reconciliation_loop(stop_event: asyncio.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_production_settings(settings)
     if settings.TESTING:
         logger.info("Test mode: ensuring SQLite test tables exist...")
         Base.metadata.create_all(bind=engine)
@@ -174,3 +177,22 @@ def health_check():
         "gemini_configured": gemini_ok,
         "simulated_payment": settings.MOCK_PAYMENTS,
     }
+
+
+@app.get("/api/ready", tags=["Health"])
+def readiness_check():
+    """Readiness probe: returns 200 only when DB, Redis, and SVM model are all ready; 503 otherwise."""
+    db_info = _check_database()
+    db_ok = db_info["status"] == "connected"
+    redis_ok = seat_lock_service.is_redis_healthy()
+    ml_ok = ticket_classifier.is_model_loaded()
+
+    payload = {
+        "status": "ready" if (db_ok and redis_ok and ml_ok) else "not_ready",
+        "database": db_info,
+        "redis_connected": redis_ok,
+        "ml_model_loaded": ml_ok,
+    }
+    if not (db_ok and redis_ok and ml_ok):
+        return JSONResponse(status_code=503, content=payload)
+    return payload

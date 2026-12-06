@@ -59,6 +59,7 @@ from app.tickets.service import (
     transition_ticket_status,
 )
 from app.utils.pagination import paginate_query
+from app.utils.rate_limit import rate_limit_dependency
 
 router = APIRouter(prefix="/support-tickets", tags=["Support Tickets"])
 ws_router = APIRouter(tags=["Support Tickets"])
@@ -162,7 +163,12 @@ def preprocess_preview(
     }
 
 
-@router.post("", response_model=TicketResponse, status_code=201)
+@router.post(
+    "",
+    response_model=TicketResponse,
+    status_code=201,
+    dependencies=[Depends(rate_limit_dependency("support_ticket", lambda: settings.RATELIMIT_TICKET_PER_MIN, 60))],
+)
 def submit_ticket(
     payload: TicketCreateRequest,
     debug: bool = Query(False),

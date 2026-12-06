@@ -7,11 +7,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import get_current_user
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.theater import Seat, Show, ShowSeat, ShowSeatStatus
 from app.models.user import User
 from app.schemas import SeatLockRequest, SeatLockResponse, SeatResponse, SeatUnlockRequest
 from app.services import seat_lock_service
+from app.utils.rate_limit import rate_limit_dependency
 
 router = APIRouter(prefix="/shows", tags=["Shows & Seats"])
 
@@ -142,7 +144,11 @@ def _lock_seats_impl(
     )
 
 
-@router.post("/{show_id}/seat-locks", response_model=SeatLockResponse)
+@router.post(
+    "/{show_id}/seat-locks",
+    response_model=SeatLockResponse,
+    dependencies=[Depends(rate_limit_dependency("seat_lock", lambda: settings.RATELIMIT_SEAT_LOCK_PER_MIN, 60))],
+)
 def acquire_show_seat_locks(
     show_id: str,
     payload: SeatLockRequest,
@@ -153,7 +159,11 @@ def acquire_show_seat_locks(
     return _lock_seats_impl(show_id, payload, current_user, db)
 
 
-@router.post("/{show_id}/seats/lock", response_model=SeatLockResponse)
+@router.post(
+    "/{show_id}/seats/lock",
+    response_model=SeatLockResponse,
+    dependencies=[Depends(rate_limit_dependency("seat_lock", lambda: settings.RATELIMIT_SEAT_LOCK_PER_MIN, 60))],
+)
 def acquire_show_seat_locks_alias(
     show_id: str,
     payload: SeatLockRequest,

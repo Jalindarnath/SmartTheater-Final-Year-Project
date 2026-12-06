@@ -23,6 +23,7 @@ from app.db.session import get_db
 from app.db.seed import seed
 from app.main import app
 from app.services import seat_lock_service
+from app.utils.rate_limit import reset_rate_limits
 
 
 class InMemoryRedis:
@@ -139,6 +140,7 @@ def fake_redis():
 
 @pytest.fixture(scope="function")
 def client(seeded_db, fake_redis):
+    reset_rate_limits()
     seat_lock_service.set_redis_client(fake_redis)
 
     def _override_get_db():
@@ -152,3 +154,4 @@ def client(seeded_db, fake_redis):
         yield c
     app.dependency_overrides.clear()
     seat_lock_service.set_redis_client(None)
+    reset_rate_limits()

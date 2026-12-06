@@ -51,3 +51,4 @@ echo "==> Verifying Redis..."
 redis-cli ping
 
 echo "[OK] Local PostgreSQL (${PG_FORMULA}), pgvector, and Redis are ready."
+

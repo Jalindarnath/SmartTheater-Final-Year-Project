@@ -246,6 +246,13 @@ def _upcoming_slots_for_next_7_days(now: datetime, hours_minutes: list[tuple[int
 
 def seed(db_session=None):
     """Run idempotent seed against the configured DB (or supplied test session)."""
+    if (
+        settings.ENV.lower() == "production"
+        and not settings.ALLOW_PRODUCTION_SEED
+        and not settings.TESTING
+    ):
+        raise RuntimeError("Demo seed script is disabled in production (set ALLOW_PRODUCTION_SEED=true only if intentional).")
+
     owns_session = db_session is None
     if owns_session:
         if settings.TESTING:

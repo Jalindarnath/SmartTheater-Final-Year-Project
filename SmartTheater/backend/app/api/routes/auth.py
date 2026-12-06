@@ -10,6 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import bearer_scheme, get_current_user
+from app.core.config import settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -18,7 +19,10 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_db
+from app.models.booking import Booking
+from app.models.support_ticket import SupportTicket
 from app.models.user import PasswordResetToken, RevokedToken, User, UserRole
+from app.utils.rate_limit import rate_limit_dependency
 from app.schemas import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
@@ -80,7 +84,11 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     return _build_token_response(user)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
+)
 def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
     """
     Authenticate with email and password, receive a JWT.
@@ -165,7 +173,10 @@ def update_me(
     return current_user
 
 
-@router.post("/forgot-password")
+@router.post(
+    "/forgot-password",
+    dependencies=[Depends(rate_limit_dependency("forgot_password", lambda: settings.RATELIMIT_FORGOT_PASSWORD_PER_HOUR, 3600))],
+)
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """Initiate password reset flow without leaking account existence."""
     user = db.query(User).filter(User.email == payload.email, User.is_active == True).first()
@@ -207,3 +218,104 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     reset_rec.used_at = now
     db.commit()
     return {"message": "Password reset successfully."}
+
+
+@router.get("/me/export")
+def export_my_data(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export authenticated customer's personal data, bookings, and support tickets (GDPR right of access)."""
+    bookings = (
+        db.query(Booking)
+        .filter(Booking.user_id == current_user.id)
+        .order_by(Booking.created_at.desc())
+        .all()
+    )
+    tickets = (
+        db.query(SupportTicket)
+        .filter(SupportTicket.customer_id == current_user.id)
+        .order_by(SupportTicket.created_at.desc())
+        .all()
+    )
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "user": {
+            "id": current_user.id,
+            "full_name": current_user.full_name,
+            "email": current_user.email,
+            "mobile": current_user.mobile,
+            "role": current_user.role.value,
+            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+        },
+        "bookings": [
+            {
+                "id": b.id,
+                "reference": b.reference,
+                "status": b.status.value,
+                "total_amount": b.total_amount,
+                "contact_email": b.contact_email,
+                "contact_mobile": b.contact_mobile,
+                "created_at": b.created_at.isoformat() if b.created_at else None,
+            }
+            for b in bookings
+        ],
+        "support_tickets": [
+            {
+                "id": t.id,
+                "reference": t.reference,
+                "subject": t.subject,
+                "masked_text": t.masked_text,
+                "category": t.category.value if t.category else None,
+                "status": t.status.value,
+                "priority": t.priority.value,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t in tickets
+        ],
+    }
+
+
+@router.delete("/me")
+def delete_my_account(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Anonymize authenticated customer PII (right to erasure) and revoke active token,
+    preserving anonymized booking/finance integrity and masked ticket records.
+    """
+    now = datetime.now(timezone.utc)
+    uid = current_user.id
+
+    current_user.full_name = "Deleted User"
+    current_user.email = f"deleted-{uid}@anonymized.local"
+    current_user.mobile = None
+    current_user.is_active = False
+
+    # Clear raw PII from user's bookings contact fields & support tickets
+    db.query(Booking).filter(Booking.user_id == uid).update(
+        {
+            Booking.contact_email: f"deleted-{uid}@anonymized.local",
+            Booking.contact_mobile: None,
+        },
+        synchronize_session=False,
+    )
+    tickets = db.query(SupportTicket).filter(SupportTicket.customer_id == uid).all()
+    for t in tickets:
+        t.customer_name = "Deleted User"
+        t.customer_email = None
+        t.raw_text = None
+        t.description = t.masked_text or "[REDACTED]"
+
+    # Revoke active token
+    payload = decode_access_token(credentials.credentials) if credentials else None
+    jti = payload.get("jti") if payload else None
+    exp_ts = payload.get("exp") if payload else None
+    if jti and not db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+        expires_at = datetime.fromtimestamp(exp_ts, tz=timezone.utc) if exp_ts else now + timedelta(hours=24)
+        db.add(RevokedToken(jti=jti, expires_at=expires_at))
+
+    db.commit()
+    return {"message": "Account PII anonymized and signed out."}

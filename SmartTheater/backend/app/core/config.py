@@ -82,13 +82,57 @@ class Settings:
     DEFAULT_CONVENIENCE_FEE: float = float(os.getenv("DEFAULT_CONVENIENCE_FEE", "40.0"))
     DEFAULT_GST_RATE: float = float(os.getenv("DEFAULT_GST_RATE", "0.18"))
 
-    # Support SLA & Email
+    # Support SLA, Privacy & Email
     AUTO_CLOSE_HOURS: int = int(os.getenv("AUTO_CLOSE_HOURS", "72"))
+    RAW_TEXT_RETENTION_DAYS: int = int(os.getenv("RAW_TEXT_RETENTION_DAYS", "90"))
+    TICKET_ENCRYPTION_KEY: str = os.getenv("TICKET_ENCRYPTION_KEY", "")
+    ALLOW_PRODUCTION_SEED: bool = os.getenv("ALLOW_PRODUCTION_SEED", "false").lower() == "true"
+    LOG_FORMAT: str = os.getenv("LOG_FORMAT", "json" if ENV.lower() == "production" else "text")
+
+    # Rate Limiting
+    RATE_LIMIT_ENABLED: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+    RATELIMIT_LOGIN_PER_MIN: int = int(os.getenv("RATELIMIT_LOGIN_PER_MIN", "15"))
+    RATELIMIT_FORGOT_PASSWORD_PER_HOUR: int = int(os.getenv("RATELIMIT_FORGOT_PASSWORD_PER_HOUR", "5"))
+    RATELIMIT_TICKET_PER_MIN: int = int(os.getenv("RATELIMIT_TICKET_PER_MIN", "10"))
+    RATELIMIT_SEAT_LOCK_PER_MIN: int = int(os.getenv("RATELIMIT_SEAT_LOCK_PER_MIN", "30"))
+    RATELIMIT_PAYMENT_PER_MIN: int = int(os.getenv("RATELIMIT_PAYMENT_PER_MIN", "20"))
+
     SMTP_HOST: str = os.getenv("SMTP_HOST", "")
     SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER: str = os.getenv("SMTP_USER", "")
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
     SMTP_FROM: str = os.getenv("SMTP_FROM", "noreply@smarttheater.in")
+
+
+_INSECURE_SECRET_KEYS = {
+    "smarttheater-dev-secret-key-change-in-production",
+    "smarttheater-local-dev-secret-key-not-for-prod",
+    "changeme",
+    "secret",
+}
+
+
+def validate_production_settings(cfg: Settings | None = None) -> None:
+    """Fail fast on startup if running in production with insecure dev defaults."""
+    cfg = cfg or settings
+    if cfg.ENV.lower() != "production" or cfg.TESTING:
+        return
+
+    errors: list[str] = []
+    if not cfg.SECRET_KEY or cfg.SECRET_KEY in _INSECURE_SECRET_KEYS or len(cfg.SECRET_KEY) < 32:
+        errors.append("SECRET_KEY must be a non-default random string (>= 32 chars) in production.")
+    if cfg.DEBUG:
+        errors.append("DEBUG must be false in production.")
+    if not cfg.TICKET_ENCRYPTION_KEY.strip():
+        errors.append("TICKET_ENCRYPTION_KEY (Fernet key) must be set in production.")
+    has_rzp = bool(cfg.RAZORPAY_KEY_ID.strip() and cfg.RAZORPAY_KEY_SECRET.strip())
+    mock_explicit = os.getenv("MOCK_PAYMENTS", "").strip().lower() == "true"
+    if not has_rzp and not mock_explicit:
+        errors.append(
+            "Configure RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET or set MOCK_PAYMENTS=true explicitly in production."
+        )
+    if errors:
+        raise RuntimeError("Production configuration validation failed: " + " | ".join(errors))
 
 
 settings = Settings()

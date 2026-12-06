@@ -36,6 +36,7 @@ from app.schemas import (
 )
 from app.services import email_service, payment_service, seat_lock_service
 from app.utils.pagination import paginate_query
+from app.utils.rate_limit import rate_limit_dependency
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -409,7 +410,11 @@ def create_booking(
     return _booking_to_response(booking, db)
 
 
-@router.post("/{booking_id}/payment-order", response_model=PaymentOrderResponse)
+@router.post(
+    "/{booking_id}/payment-order",
+    response_model=PaymentOrderResponse,
+    dependencies=[Depends(rate_limit_dependency("payment_order", lambda: settings.RATELIMIT_PAYMENT_PER_MIN, 60))],
+)
 def create_payment_order(
     booking_id: str,
     current_user: User = Depends(get_current_user),
