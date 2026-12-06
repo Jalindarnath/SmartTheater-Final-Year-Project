@@ -1,0 +1,12 @@
+                  precision    recall  f1-score   support
+
+         Booking       0.94      0.94      0.94       132
+       Discounts       0.97      0.96      0.96        68
+         Payment       0.97      0.96      0.96       118
+          Refund       0.96      0.98      0.97        91
+         Seating       0.93      0.93      0.93        91
+Technical Issues       0.95      0.95      0.95       100
+
+        accuracy                           0.95       600
+       macro avg       0.95      0.95      0.95       600
+    weighted avg       0.95      0.95      0.95       600

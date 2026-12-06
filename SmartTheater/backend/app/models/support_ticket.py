@@ -30,15 +30,20 @@ class TicketCategory(str, enum.Enum):
 
 
 class TicketPriority(str, enum.Enum):
-    low = "Low"
-    medium = "Medium"
-    high = "High"
-    critical = "Critical"
+    p1_critical = "P1-CRITICAL"
+    p2_high = "P2-HIGH"
+    p3_medium = "P3-MEDIUM"
+    p4_low = "P4-LOW"
 
 
 class TicketStatus(str, enum.Enum):
-    open = "Open"
-    in_progress = "In Progress"
+    submitted = "Submitted"
+    pii_sanitized = "PII_Sanitized"
+    classified = "Classified"
+    auto_routed = "Auto_Routed"
+    manual_triage = "Manual_Triage"
+    in_progress = "In_Progress"
+    escalated = "Escalated"
     resolved = "Resolved"
     closed = "Closed"
 
@@ -67,6 +72,7 @@ class SupportTicket(Base):
     # Ticket content
     subject = Column(String(300), nullable=False)
     description = Column(Text, nullable=False)
+    raw_text = Column(Text, nullable=True)
     masked_text = Column(Text, nullable=True)
 
     # ML & enrichment fields
@@ -91,11 +97,15 @@ class SupportTicket(Base):
     priority = Column(
         SAEnum(TicketPriority, name="ticket_priority", values_callable=lambda obj: [e.value for e in obj]),
         nullable=False,
-        default=TicketPriority.medium,
+        default=TicketPriority.p3_medium,
     )
     sla_due_at = Column(DateTime(timezone=True), nullable=True)
+    sla_breached = Column(Boolean, nullable=False, default=False)
     assigned_department = Column(String(100), nullable=True)
     escalation_reason = Column(String(300), nullable=True)
+    safety_critical = Column(Boolean, nullable=False, default=False)
+    needs_staff_confirmation = Column(Boolean, nullable=False, default=False)
+    ai_enrichment_unavailable = Column(Boolean, nullable=False, default=False)
 
     # Staff assignment
     assigned_staff_id = Column(String(36), ForeignKey("users.id"), nullable=True)
@@ -105,7 +115,7 @@ class SupportTicket(Base):
     status = Column(
         SAEnum(TicketStatus, name="ticket_status", values_callable=lambda obj: [e.value for e in obj]),
         nullable=False,
-        default=TicketStatus.open,
+        default=TicketStatus.submitted,
     )
     staff_response = Column(Text, nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
@@ -208,7 +218,9 @@ class FeedbackLog(Base):
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     ticket_id = Column(String(36), ForeignKey("support_tickets.id"), nullable=False, index=True)
+    masked_text = Column(Text, nullable=True)
     predicted_category = Column(String(50), nullable=True)
+    confidence = Column(Float, nullable=True)
     corrected_category = Column(String(50), nullable=False)
     actor_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     actor_name = Column(String(120), nullable=True)
@@ -216,6 +228,34 @@ class FeedbackLog(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
     ticket = relationship("SupportTicket", back_populates="feedback_logs")
+
+
+class StaffNotification(Base):
+    """Notification queue record for duty staff / departments when urgent or escalated tickets arrive."""
+    __tablename__ = "staff_notifications"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    ticket_id = Column(String(36), ForeignKey("support_tickets.id"), nullable=False, index=True)
+    department = Column(String(100), nullable=True)
+    staff_id = Column(String(36), ForeignKey("users.id"), nullable=True)
+    title = Column(String(200), nullable=False)
+    message = Column(Text, nullable=False)
+    priority = Column(String(20), nullable=True)
+    is_read = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class RulesConfigVersion(Base):
+    """Versioned history of ticket routing/escalation/SLA rules configurations."""
+    __tablename__ = "rules_config_versions"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    version_number = Column(Integer, nullable=False)
+    rules_json = Column(JSON, nullable=False)
+    updated_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    updated_by_name = Column(String(120), nullable=True)
+    note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 def _reject_mutation(mapper, connection, target):

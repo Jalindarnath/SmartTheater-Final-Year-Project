@@ -45,20 +45,20 @@ LOW_PRIORITY_KEYWORDS = [
 # ── Base priority per category ────────────────────────────────────────────────
 # Default priority before keyword escalation is applied.
 CATEGORY_BASE_PRIORITY: dict[str, str] = {
-    TicketCategory.booking.value:   TicketPriority.medium.value,
-    TicketCategory.payment.value:   TicketPriority.high.value,    # payment issues = high by default
-    TicketCategory.refund.value:    TicketPriority.medium.value,
-    TicketCategory.seating.value:   TicketPriority.medium.value,
-    TicketCategory.technical.value: TicketPriority.medium.value,
-    TicketCategory.discounts.value: TicketPriority.low.value,
+    TicketCategory.booking.value:   TicketPriority.p3_medium.value,
+    TicketCategory.payment.value:   TicketPriority.p2_high.value,    # payment issues = high by default
+    TicketCategory.refund.value:    TicketPriority.p3_medium.value,
+    TicketCategory.seating.value:   TicketPriority.p3_medium.value,
+    TicketCategory.technical.value: TicketPriority.p3_medium.value,
+    TicketCategory.discounts.value: TicketPriority.p4_low.value,
 }
 
 
 SLA_HOURS_BY_PRIORITY: dict[str, int] = {
-    TicketPriority.critical.value: 2,
-    TicketPriority.high.value: 4,
-    TicketPriority.medium.value: 12,
-    TicketPriority.low.value: 24,
+    TicketPriority.p1_critical.value: 2,
+    TicketPriority.p2_high.value: 4,
+    TicketPriority.p3_medium.value: 12,
+    TicketPriority.p4_low.value: 24,
 }
 
 
@@ -69,7 +69,7 @@ def determine_routing(category: str, description: str) -> dict:
     """
     description_lower = description.lower()
 
-    priority = CATEGORY_BASE_PRIORITY.get(category, TicketPriority.medium.value)
+    priority = CATEGORY_BASE_PRIORITY.get(category, TicketPriority.p3_medium.value)
     department = CATEGORY_TO_DEPARTMENT.get(category, "Customer Experience")
     escalation_reason = ""
     matched_rules = [f"base_category:{category}->{department}:{priority}"]
@@ -77,25 +77,25 @@ def determine_routing(category: str, description: str) -> dict:
     # Check critical keywords first
     for kw in CRITICAL_ESCALATION_KEYWORDS:
         if kw in description_lower:
-            priority = TicketPriority.critical.value
+            priority = TicketPriority.p1_critical.value
             escalation_reason = f"Critical keyword detected: '{kw}'"
             matched_rules.append(f"critical_kw:{kw}")
             break
 
     # Check high escalation keywords (only if not already critical)
-    if priority != TicketPriority.critical.value:
+    if priority != TicketPriority.p1_critical.value:
         for kw in HIGH_ESCALATION_KEYWORDS:
             if kw in description_lower:
-                priority = TicketPriority.high.value
+                priority = TicketPriority.p2_high.value
                 escalation_reason = f"Escalated: keyword '{kw}' suggests financial impact."
                 matched_rules.append(f"high_kw:{kw}")
                 break
 
     # Downgrade to Low for clearly informational tickets (if not already escalated)
-    if priority == TicketPriority.medium.value:
+    if priority == TicketPriority.p3_medium.value:
         for kw in LOW_PRIORITY_KEYWORDS:
             if description_lower.startswith(kw) or f" {kw}" in description_lower:
-                priority = TicketPriority.low.value
+                priority = TicketPriority.p4_low.value
                 matched_rules.append(f"low_kw:{kw}")
                 break
 

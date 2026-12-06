@@ -555,7 +555,7 @@ def seed(db_session=None):
                 "summary": "Customer reports a duplicate UPI charge of ₹687.20 on one confirmed booking. Verify gateway transaction IDs before refunding the extra debit.",
                 "entities": {"amounts": ["₹687.20"], "references": [demo_booking_ref], "channels": ["upi"]},
                 "model_version": settings.ML_MODEL_VERSION,
-                "priority": TicketPriority.high,
+                "priority": TicketPriority.p2_high,
                 "sla_due_at": now + timedelta(hours=4),
                 "assigned_department": "Finance & Payments",
                 "status": TicketStatus.in_progress,
@@ -576,10 +576,10 @@ def seed(db_session=None):
                 "summary": "Payment succeeded but seats are missing from the confirmation email.",
                 "entities": {"amounts": [], "references": [], "channels": []},
                 "model_version": settings.ML_MODEL_VERSION,
-                "priority": TicketPriority.high,
+                "priority": TicketPriority.p2_high,
                 "sla_due_at": now + timedelta(hours=4),
                 "assigned_department": "Booking Operations",
-                "status": TicketStatus.open,
+                "status": TicketStatus.auto_routed,
             },
             {
                 "reference": "ST-1046",
@@ -596,10 +596,10 @@ def seed(db_session=None):
                 "summary": "Needs wheelchair access and a companion seat for the evening show.",
                 "entities": {"amounts": [], "references": [], "channels": []},
                 "model_version": settings.ML_MODEL_VERSION,
-                "priority": TicketPriority.medium,
+                "priority": TicketPriority.p3_medium,
                 "sla_due_at": now + timedelta(hours=12),
                 "assigned_department": "Theater Operations",
-                "status": TicketStatus.open,
+                "status": TicketStatus.auto_routed,
                 "assigned_staff_id": support_staff.id,
             },
             {
@@ -617,7 +617,7 @@ def seed(db_session=None):
                 "summary": "Customer praises IMAX sound quality and helpful staff at yesterday's screening.",
                 "entities": {"amounts": [], "references": [], "channels": ["imax"]},
                 "model_version": settings.ML_MODEL_VERSION,
-                "priority": TicketPriority.low,
+                "priority": TicketPriority.p4_low,
                 "sla_due_at": now + timedelta(hours=24),
                 "assigned_department": "Customer Experience",
                 "status": TicketStatus.resolved,
@@ -635,16 +635,25 @@ def seed(db_session=None):
                 id=str(uuid.uuid4()),
                 ticket_id=tid,
                 from_status=None,
-                to_status=TicketStatus.open.value,
+                to_status=TicketStatus.submitted.value,
                 actor=tspec["customer_name"] or "Customer",
                 at=now - timedelta(hours=5),
                 reason="Seeded demo ticket",
             ))
-            if tspec["status"] != TicketStatus.open:
+            db.add(TicketTransition(
+                id=str(uuid.uuid4()),
+                ticket_id=tid,
+                from_status=TicketStatus.submitted.value,
+                to_status=TicketStatus.auto_routed.value,
+                actor="system",
+                at=now - timedelta(hours=5),
+                reason="Seeded ML classification & auto-routing",
+            ))
+            if tspec["status"] != TicketStatus.auto_routed:
                 db.add(TicketTransition(
                     id=str(uuid.uuid4()),
                     ticket_id=tid,
-                    from_status=TicketStatus.open.value,
+                    from_status=TicketStatus.auto_routed.value,
                     to_status=tspec["status"].value,
                     actor=support_staff.full_name,
                     actor_id=support_staff.id,
@@ -676,7 +685,7 @@ def seed(db_session=None):
                 priority=tspec["priority"].value,
                 department=tspec["assigned_department"],
                 matched_rules=[f"seed:{tspec['category'].value}"],
-                sla_hours=4 if tspec["priority"] == TicketPriority.high else 12,
+                sla_hours=1 if tspec["priority"] == TicketPriority.p2_high else 4,
                 created_at=now - timedelta(hours=5),
             ))
 

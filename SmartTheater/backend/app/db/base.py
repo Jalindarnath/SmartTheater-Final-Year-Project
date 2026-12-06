@@ -20,5 +20,6 @@ from app.models.booking import (  # noqa: F401
 from app.models.support_ticket import (  # noqa: F401
     SupportTicket, TicketTransition, TicketActivity,
     PredictionLog, RuleDecisionLog, FeedbackLog,
+    StaffNotification, RulesConfigVersion,
     TicketCategory, TicketPriority, TicketStatus, TicketSentiment,
 )

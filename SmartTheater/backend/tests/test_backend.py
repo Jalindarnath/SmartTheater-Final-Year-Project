@@ -222,7 +222,13 @@ def test_support_ticket_triage_transitions_and_feedback_log(client, seeded_db):
     assert ticket["sla_due_at"] is not None
     assert "[PHONE]" in ticket["masked_text"]
     assert ticket["booking_id"] is not None
-    assert len(ticket["transitions"]) == 1
+    assert len(ticket["transitions"]) == 4
+    assert [t["to_status"] for t in ticket["transitions"]] == [
+        "Submitted",
+        "PII_Sanitized",
+        "Classified",
+        "Auto_Routed",
+    ]
 
     # Customer cannot access staff queue
     forbidden = client.get(
@@ -236,20 +242,21 @@ def test_support_ticket_triage_transitions_and_feedback_log(client, seeded_db):
         f"/api/support-tickets/{ticket['id']}",
         headers={"Authorization": f"Bearer {staff_login['access_token']}"},
         json={
-            "status": "In Progress",
+            "status": "In_Progress",
             "confirmed_category": "Refund",
             "note": "Verified duplicate charge, moving to refund.",
         },
     )
     assert patch_res.status_code == 200
     updated = patch_res.json()
-    assert updated["status"] == "In Progress"
+    assert updated["status"] == "In_Progress"
     assert updated["confirmed_category"] == "Refund"
-    assert len(updated["transitions"]) == 2
+    assert len(updated["transitions"]) == 5
 
     fb = seeded_db.query(FeedbackLog).filter(FeedbackLog.ticket_id == ticket["id"]).first()
     assert fb is not None
     assert fb.corrected_category == "Refund"
+    assert fb.masked_text is not None
 
     # Analytics endpoint accessible by support_staff & admin
     analytics_res = client.get(
@@ -967,4 +974,260 @@ def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
     show_seats_ddl = ddl.split("CREATE TABLE show_seats", 1)[1].split(");", 1)[0]
     assert "locked_until" not in show_seats_ddl
     assert "ALTER TABLE users ADD COLUMN locked_until" in ddl
+
+
+def test_phase_b5_preprocessing_pii_and_idempotency(client):
+    from app.tickets.preprocessing import run as preprocess_run
+
+    sample = (
+        "Email me at test.user@gmail.com or +91 9876543210, card 4111 1111 1111 1111 "
+        "and UPI rahul@okaxis for ST-261016-0842! Plz refunddd Rs 650!!"
+    )
+    res = client.post(
+        "/api/support-tickets/preprocess",
+        json={"subject": "Urgent refund", "description": sample},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert "[EMAIL]" in body["masked_text"]
+    assert "[PHONE]" in body["masked_text"]
+    assert "[CARD]" in body["masked_text"]
+    assert "[UPI]" in body["masked_text"]
+    assert "[BOOKING_ID]" in body["preprocessed_text"]
+    assert "[AMOUNT]" in body["preprocessed_text"]
+    assert len(body["steps"]) == 9
+
+    # Deterministic idempotency on already-preprocessed output
+    once = preprocess_run(sample, subject="Urgent refund")
+    twice = preprocess_run(once)
+    assert twice == once
+
+
+def test_phase_b5_safety_rules_csv_and_confidence_boundary():
+    import csv
+    from datetime import datetime, timedelta, timezone
+    from app.tickets.rules import check_safety_critical, evaluate_ticket_rules
+
+    csv_path = BACKEND_DIR / "app" / "ml" / "data" / "safety_rule_test_cases.csv"
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    tp = fp = fn = tn = 0
+    for row in rows:
+        expected = str(row["is_safety_critical"]).lower() == "true"
+        got, _ = check_safety_critical(row["text"])
+        if expected and got:
+            tp += 1
+        elif expected and not got:
+            fn += 1
+        elif not expected and got:
+            fp += 1
+        else:
+            tn += 1
+
+    recall = tp / (tp + fn)
+    fp_rate = fp / (fp + tn)
+    assert recall >= 0.95, f"Safety recall {recall:.4f} below 0.95 (FN={fn})"
+    assert fp_rate < 0.10, f"Safety FP rate {fp_rate:.4f} >= 0.10 (FP={fp})"
+
+    # Exact 0.75 vs 0.7499 boundary
+    r_auto = evaluate_ticket_rules(raw_text="seat inquiry", predicted_category="Seating", confidence=0.75)
+    assert r_auto["status"] == "Auto_Routed"
+    assert r_auto["needs_staff_confirmation"] is False
+
+    r_manual = evaluate_ticket_rules(raw_text="seat inquiry", predicted_category="Seating", confidence=0.7499)
+    assert r_manual["status"] == "Manual_Triage"
+    assert r_manual["needs_staff_confirmation"] is True
+
+    # Safety beats confidence (even at 0.20 confidence -> Escalated, P1-CRITICAL, Theater Operations)
+    r_safety = evaluate_ticket_rules(
+        raw_text="Help! Sparks were coming out of the socket near row A1",
+        predicted_category="Technical Issues",
+        confidence=0.20,
+    )
+    assert r_safety["safety_critical"] is True
+    assert r_safety["status"] == "Escalated"
+    assert r_safety["priority"] == "P1-CRITICAL"
+    assert r_safety["department"] == "Theater Operations"
+    assert r_safety["sla_minutes"] == 5
+
+    # Imminent show (<2h) bumps priority by 1 level capped at P2-HIGH
+    now = datetime.now(timezone.utc)
+    r_bump = evaluate_ticket_rules(
+        raw_text="seat headrest loose",
+        predicted_category="Seating",
+        confidence=0.90,
+        show_datetime=now + timedelta(minutes=45),
+        now=now,
+    )
+    assert r_bump["priority"] == "P2-HIGH"  # P3-MEDIUM -> P2-HIGH
+
+
+def test_phase_b5_state_machine_gemini_fallback_admin_ops_and_ws(client, seeded_db):
+    from datetime import datetime, timedelta, timezone
+    from starlette.websockets import WebSocketDisconnect
+    from app.models.support_ticket import RulesConfigVersion, StaffNotification, SupportTicket, TicketStatus
+    from app.tickets import classifier as ticket_classifier
+    from app.tickets.enrichment import set_gemini_transport
+    from app.tickets.rules import load_rules, save_rules
+    from app.tickets.service import sweep_tickets_sla_and_autoclose
+
+    c1 = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    c2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+    admin = client.post("/api/auth/login", json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"}).json()
+
+    h1 = {"Authorization": f"Bearer {c1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {c2['access_token']}"}
+    hs = {"Authorization": f"Bearer {staff['access_token']}"}
+    ha = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    # 1. Customer cannot link ticket to another customer's booking (ST-261016-0842 belongs to Arjun)
+    cross_bk = client.post(
+        "/api/support-tickets",
+        headers=h2,
+        json={
+            "subject": "Booking inquiry",
+            "description": "Checking someone else booking ST-261016-0842 for seat details.",
+            "related_booking_ref": "ST-261016-0842",
+        },
+    )
+    assert cross_bk.status_code == 403
+
+    # 2. Gemini timeout fallback (does NOT affect routing/priority/status)
+    def _timeout_transport(_masked_text: str):
+        raise TimeoutError("Gemini 3s timeout simulated")
+
+    set_gemini_transport(_timeout_transport)
+    try:
+        t_fallback = client.post(
+            "/api/support-tickets?debug=true",
+            headers=h1,
+            json={
+                "subject": "Coupon code invalid",
+                "description": "The promo discount code WELCOME20 failed to apply on checkout!",
+            },
+        )
+        assert t_fallback.status_code == 201
+        fb_json = t_fallback.json()
+        assert fb_json["ai_enrichment_unavailable"] is True
+        assert fb_json["status"] in ("Auto_Routed", "Manual_Triage")
+        assert fb_json["debug_trace"] is not None
+    finally:
+        set_gemini_transport(None)
+
+    # 3. Invalid transition returns 409; valid action workflow take -> resolve -> reopen -> resolve -> close succeeds
+    tid = fb_json["id"]
+    bad_close = client.patch(f"/api/support-tickets/{tid}/close", headers=hs, json={})
+    assert bad_close.status_code == 409
+    assert bad_close.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+
+    if fb_json["status"] == "Manual_Triage":
+        asgn = client.patch(
+            f"/api/support-tickets/{tid}/assign-category",
+            headers=hs,
+            json={"category": "Discounts", "reason": "Confirmed promo coupon issue"},
+        )
+        assert asgn.status_code == 200
+        assert asgn.json()["status"] == "Auto_Routed"
+
+    assert client.patch(f"/api/support-tickets/{tid}/take", headers=hs, json={}).json()["status"] == "In_Progress"
+    assert client.patch(
+        f"/api/support-tickets/{tid}/resolve",
+        headers=hs,
+        json={"staff_response": "Issued manual discount credit."},
+    ).json()["status"] == "Resolved"
+    assert client.patch(f"/api/support-tickets/{tid}/reopen", headers=hs, json={}).json()["status"] == "In_Progress"
+    assert client.patch(f"/api/support-tickets/{tid}/resolve", headers=hs, json={}).json()["status"] == "Resolved"
+    assert client.patch(f"/api/support-tickets/{tid}/close", headers=hs, json={}).json()["status"] == "Closed"
+
+    # 4. WebSocket rejects customer token, connects for Staff & pushes live escalation event
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/api/ws/staff/tickets?token={c1['access_token']}"):
+            pass
+
+    with client.websocket_connect(f"/api/ws/staff/tickets?token={staff['access_token']}") as ws:
+        hello = ws.receive_json()
+        assert hello["event"] == "connected"
+        esc_res = client.post(
+            "/api/support-tickets",
+            headers=h1,
+            json={
+                "subject": "Fire alarm in hall",
+                "description": "Help!! Fire alarm went off and smoke coming near Screen 2 exit blocked!",
+            },
+        )
+        assert esc_res.status_code == 201
+        esc = esc_res.json()
+        assert esc["safety_critical"] is True
+        assert esc["status"] == "Escalated"
+        assert esc["priority"] == "P1-CRITICAL"
+        assert esc["assigned_department"] == "Theater Operations"
+        push = ws.receive_json()
+        assert push["event"] == "ticket.safety_escalated"
+        assert push["reference"] == esc["reference"]
+
+    # Staff queue sorts P1-CRITICAL first
+    queue = client.get("/api/support-tickets/staff/all", headers=hs).json()
+    assert queue[0]["priority"] == "P1-CRITICAL"
+    assert client.patch(f"/api/support-tickets/{esc['id']}/acknowledge", headers=hs, json={}).json()["status"] == "In_Progress"
+
+    # SLA breach + auto-close sweep
+    t_row = seeded_db.query(SupportTicket).filter(SupportTicket.id == esc["id"]).first()
+    t_row.sla_due_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    closed_cand = seeded_db.query(SupportTicket).filter(SupportTicket.id == tid).first()
+    closed_cand.status = TicketStatus.resolved
+    closed_cand.resolved_at = datetime.now(timezone.utc) - timedelta(hours=100)
+    seeded_db.commit()
+    sweep_res = sweep_tickets_sla_and_autoclose(seeded_db)
+    assert sweep_res["sla_breached"] >= 1
+    assert sweep_res["auto_closed"] >= 1
+    seeded_db.refresh(closed_cand)
+    assert closed_cand.status == TicketStatus.closed
+    seeded_db.refresh(t_row)
+    assert t_row.sla_breached is True
+    assert seeded_db.query(StaffNotification).filter(StaffNotification.ticket_id == esc["id"]).count() >= 1
+
+    # 6. Admin ML Ops + feedback export + rules versioning + retrain promotion gate
+    metrics_res = client.get("/api/admin/model/metrics", headers=ha)
+    assert metrics_res.status_code == 200
+    assert metrics_res.json()["model_loaded"] is True
+
+    csv_exp = client.get("/api/admin/feedback/export?format=csv", headers=ha)
+    assert csv_exp.status_code == 200 and "corrected_category" in csv_exp.text
+    jsonl_exp = client.get("/api/admin/feedback/export?format=jsonl", headers=ha)
+    assert jsonl_exp.status_code == 200
+
+    orig_rules = load_rules().copy()
+    try:
+        upd_rules = client.put(
+            "/api/admin/rules",
+            headers=ha,
+            json={"confidence_threshold": 0.78, "note": "Bump threshold for test"},
+        )
+        assert upd_rules.status_code == 200
+        assert upd_rules.json()["rules"]["confidence_threshold"] == 0.78
+        assert seeded_db.query(RulesConfigVersion).count() >= 1
+    finally:
+        save_rules({"confidence_threshold": orig_rules.get("confidence_threshold", 0.75)})
+
+    retrain_res = client.post("/api/admin/model/retrain", headers=ha)
+    assert retrain_res.status_code == 200
+    assert "promoted" in retrain_res.json()
+    assert ticket_classifier.is_model_loaded() is True
+
+    # Promotion gate blocks worse accuracy model
+    cur_meta_path = ticket_classifier.CURRENT_SYMLINK_META
+    saved_meta = cur_meta_path.read_text(encoding="utf-8")
+    try:
+        import json as _json
+        fake_high = _json.loads(saved_meta)
+        fake_high["accuracy"] = 0.9999
+        cur_meta_path.write_text(_json.dumps(fake_high, indent=2), encoding="utf-8")
+        gated = ticket_classifier.train_model(promote_if_better=True)
+        assert gated["promoted"] is False
+    finally:
+        cur_meta_path.write_text(saved_meta, encoding="utf-8")
+        ticket_classifier.load_model()
+
 

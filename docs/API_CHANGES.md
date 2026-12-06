@@ -72,5 +72,19 @@ This document records backend API contract additions and fixes for the frontend 
 6. **Support Tickets (`GET /api/support-tickets`, `GET /api/support-tickets/staff/all`, `PATCH /api/support-tickets/{id}`)**
    - List responses (`TicketListResponse`) now include `activities` (activity history) and `sla_due_at`.
    - Field names on responses: `category`, `confidence`, `summary`, `masked_text`, `entities`, `model_version`, `sla_due_at`, `booking_id`.
-   - `PATCH /api/support-tickets/{id}` accepts `status` transitions (`Open` -> `In Progress` | `Closed`, `In Progress` -> `Resolved` | `Open`, `Resolved` -> `Closed` | `Open`, `Closed` -> `Open`) and returns the full `TicketResponse` including `transitions` and `activities`.
+75.    - `PATCH /api/support-tickets/{id}` accepts canonical Phase B5 status transitions (see below) and returns the full `TicketResponse` including `transitions` and `activities`.
+
+## Phase B5 Updates (Support Ticket Pipeline, Calibrated SVM, Rules, Gemini & ML Ops)
+- **Canonical Ticket Categories (unchanged):** `Booking`, `Discounts`, `Payment`, `Refund`, `Seating`, `Technical Issues`.
+- **Canonical Ticket States:** `Submitted`, `PII_Sanitized`, `Classified`, `Auto_Routed`, `Manual_Triage`, `In_Progress`, `Escalated`, `Resolved`, `Closed` (replaces `Open` and `In Progress`). Invalid transitions return `409 INVALID_STATE_TRANSITION`.
+- **Canonical Priorities:** `P1-CRITICAL`, `P2-HIGH`, `P3-MEDIUM`, `P4-LOW` (replaces `Critical`, `High`, `Medium`, `Low`).
+- **Triage & Preprocessing Endpoints:**
+  - `POST /api/support-tickets` (`?debug=true` disabled in production): verifies booking ownership if linked (`403` otherwise), runs PII masking -> 9-step deterministic preprocessing -> calibrated LinearSVC classifier -> safety-first rules engine -> 3s-timeout Gemini enrichment (or fallback with `ai_enrichment_unavailable=true`), emits live WebSocket events, and persists immutable transitions + append-only logs.
+  - `POST /api/support-tickets/preprocess`: returns masked text, preprocessed output, and 9-step trace.
+  - `GET /api/support-tickets/staff/all`: sorted `P1-CRITICAL` first, then shortest SLA remaining.
+  - `GET /api/support-tickets/staff/notifications`: duty alerts for safety escalations and SLA breaches.
+  - Dedicated staff workflow actions: `PATCH /api/support-tickets/{id}/take`, `/acknowledge`, `/resolve`, `/close`, `/reopen`, `/assign-category`, `/correct-category` (keeps `PATCH /api/support-tickets/{id}` compatible).
+  - Live staff WebSocket: `WS /api/ws/staff/tickets?token=<jwt>` (requires `Support Staff` or `Administrator`).
+- **Admin ML Ops & Dynamic Rules:**
+  - `GET /api/admin/model/metrics`, `GET /api/admin/feedback/export?format=csv|jsonl`, `POST /api/admin/model/retrain` (promotes only if accuracy >= active), `GET/PUT /api/admin/rules` (YAML persisted + `RulesConfigVersion` audit history).
 

@@ -51,13 +51,20 @@ def _compute_analytics(days: int, db: Session) -> AdminAnalyticsResponse:
 
     open_tickets = (
         db.query(func.count(SupportTicket.id))
-        .filter(SupportTicket.status.in_([TicketStatus.open, TicketStatus.in_progress]))
+        .filter(
+            SupportTicket.status.in_([
+                TicketStatus.auto_routed,
+                TicketStatus.manual_triage,
+                TicketStatus.escalated,
+                TicketStatus.in_progress,
+            ])
+        )
         .scalar() or 0
     )
     high_priority = (
         db.query(func.count(SupportTicket.id))
         .filter(
-            SupportTicket.priority.in_([TicketPriority.high, TicketPriority.critical]),
+            SupportTicket.priority.in_([TicketPriority.p2_high, TicketPriority.p1_critical]),
             SupportTicket.status != TicketStatus.closed,
         )
         .scalar() or 0

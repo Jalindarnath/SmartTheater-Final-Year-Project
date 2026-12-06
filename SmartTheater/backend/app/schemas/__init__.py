@@ -447,9 +447,34 @@ class RefundDecisionRequest(BaseModel):
 class TicketCreateRequest(BaseModel):
     subject: str = Field(..., min_length=5, max_length=300)
     description: str = Field(..., min_length=10, max_length=5000)
+    booking_id: Optional[str] = None
     related_booking_ref: Optional[str] = None
     customer_name: Optional[str] = None
     customer_email: Optional[EmailStr] = None
+
+
+class PreprocessRequest(BaseModel):
+    subject: str = ""
+    description: str = Field(..., min_length=1, max_length=5000)
+
+
+class TicketActionRequest(BaseModel):
+    staff_response: Optional[str] = None
+    note: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class TicketCategoryActionRequest(BaseModel):
+    category: str
+    reason: Optional[str] = None
+
+
+class RulesUpdateRequest(BaseModel):
+    confidence_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
+    safety_patterns: Optional[List[str]] = None
+    ignore_patterns: Optional[List[str]] = None
+    priority_sla_hours: Optional[dict] = None
+    note: Optional[str] = None
 
 
 class TicketActivityResponse(BaseModel):
@@ -494,8 +519,12 @@ class TicketResponse(BaseModel):
     model_version: Optional[str] = None
     priority: str
     sla_due_at: Optional[datetime] = None
+    sla_breached: bool = False
     assigned_department: Optional[str]
     escalation_reason: Optional[str]
+    safety_critical: bool = False
+    needs_staff_confirmation: bool = False
+    ai_enrichment_unavailable: bool = False
     assigned_staff_id: Optional[str]
     assigned_staff_name: Optional[str] = None
     is_ai_reviewed: bool
@@ -506,6 +535,7 @@ class TicketResponse(BaseModel):
     updated_at: datetime
     transitions: List[TicketTransitionResponse] = []
     activities: List[TicketActivityResponse] = []
+    debug_trace: Optional[dict] = None
 
     model_config = {"from_attributes": True}
 
@@ -518,8 +548,11 @@ class TicketListResponse(BaseModel):
     confirmed_category: Optional[str]
     priority: str
     sla_due_at: Optional[datetime] = None
+    sla_breached: bool = False
     assigned_department: Optional[str]
     status: str
+    safety_critical: bool = False
+    needs_staff_confirmation: bool = False
     sentiment: Optional[str]
     confidence: Optional[float] = None
     customer_name: Optional[str]

@@ -81,12 +81,18 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         req_id = get_request_id(request)
-        message = exc.detail if isinstance(exc.detail, str) else "Request failed"
-        extra = None if isinstance(exc.detail, str) else exc.detail
+        code = _status_to_code(exc.status_code)
+        if isinstance(exc.detail, dict):
+            code = exc.detail.get("code", code)
+            message = exc.detail.get("message", "Request failed")
+            extra = exc.detail.get("details", exc.detail)
+        else:
+            message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+            extra = None if isinstance(exc.detail, str) else exc.detail
         return JSONResponse(
             status_code=exc.status_code,
             content=error_payload(
-                code=_status_to_code(exc.status_code),
+                code=code,
                 message=message,
                 details=extra,
                 request_id=req_id,

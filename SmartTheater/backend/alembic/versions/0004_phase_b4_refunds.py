@@ -30,3 +30,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("refund_requests", "razorpay_refund_id")
     op.drop_column("refund_requests", "flagged_for_review")
+

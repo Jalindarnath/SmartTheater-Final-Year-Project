@@ -21,13 +21,14 @@ from app.api.routes import (
     payments,
     refunds,
     shows,
-    support_tickets,
 )
 from app.core.config import settings
 from app.db.base import Base  # noqa – imports all models so metadata is populated
 from app.db.session import SessionLocal, engine
-from app.ml import predict as ml_predict
 from app.services import seat_lock_service
+from app.tickets import classifier as ticket_classifier
+from app.tickets import routes as ticket_routes
+from app.tickets import service as ticket_service
 from app.utils.errors import RequestIDMiddleware, register_exception_handlers
 
 logging.basicConfig(level=logging.INFO)
@@ -45,7 +46,8 @@ OPENAPI_TAGS = [
     {"name": "Bookings", "description": "Booking creation, payment orders, e-tickets, and cancellations."},
     {"name": "Payments", "description": "Razorpay signature verification and webhook handling."},
     {"name": "Refunds", "description": "Staff/Administrator refund request approval workflow."},
-    {"name": "Support Tickets", "description": "Customer support submission, ML triage, and staff queue."},
+    {"name": "Support Tickets", "description": "Customer support submission, ML triage, WebSocket feed, and staff queue."},
+    {"name": "Admin & ML Ops", "description": "Model metrics, feedback export, retraining, and dynamic rules configuration."},
     {"name": "Admin Analytics", "description": "Platform operational and AI triage analytics."},
 ]
 
@@ -63,8 +65,11 @@ async def _seat_lock_reconciliation_loop(stop_event: asyncio.Event) -> None:
             reset_count = seat_lock_service.reconcile_expired_show_seats(db)
             if reset_count:
                 logger.info("Reconciled %d expired ShowSeat locks back to Available.", reset_count)
+            sweep_res = ticket_service.sweep_tickets_sla_and_autoclose(db)
+            if sweep_res["sla_breached"] or sweep_res["auto_closed"]:
+                logger.info("Ticket sweep: %s", sweep_res)
         except Exception as exc:
-            logger.warning("Seat-lock reconciliation sweep failed: %s", exc)
+            logger.warning("Background reconciliation sweep failed: %s", exc)
         finally:
             db.close()
 
@@ -76,11 +81,11 @@ async def lifespan(app: FastAPI):
         Base.metadata.create_all(bind=engine)
     logger.info("Database configured (Alembic-managed PostgreSQL in production).")
 
-    loaded = ml_predict.load_model()
+    loaded = ticket_classifier.load_model()
     if loaded:
-        logger.info("ML model loaded successfully.")
+        logger.info("SVM ticket classifier loaded successfully (%s).", ticket_classifier.get_model_version())
     else:
-        logger.warning("ML model not found. Run 'python -m app.ml.train' to train the model.")
+        logger.warning("SVM ticket classifier not found. Run 'python -m app.cli train' to train the model.")
 
     stop_event = asyncio.Event()
     sweep_task = None
@@ -131,7 +136,9 @@ app.include_router(shows.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")
 app.include_router(payments.router, prefix="/api")
 app.include_router(refunds.router, prefix="/api")
-app.include_router(support_tickets.router, prefix="/api")
+app.include_router(ticket_routes.router, prefix="/api")
+app.include_router(ticket_routes.ws_router, prefix="/api")
+app.include_router(ticket_routes.admin_ml_router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
 
 
@@ -151,7 +158,8 @@ def health_check():
     """Health check endpoint reporting database, Redis, ML model, and Gemini status."""
     db_info = _check_database()
     redis_ok = seat_lock_service.is_redis_healthy()
-    ml_ok = ml_predict.is_model_loaded()
+    ml_ok = ticket_classifier.is_model_loaded()
+    ml_ver = ticket_classifier.get_model_version()
     gemini_ok = bool(settings.GEMINI_API_KEY.strip())
 
     return {
@@ -161,7 +169,7 @@ def health_check():
         "database": db_info,
         "redis": {"status": "connected" if redis_ok else "unavailable"},
         "redis_connected": redis_ok,
-        "ml_model": {"loaded": ml_ok, "version": settings.ML_MODEL_VERSION},
+        "ml_model": {"loaded": ml_ok, "version": ml_ver},
         "ml_model_loaded": ml_ok,
         "gemini_configured": gemini_ok,
         "simulated_payment": settings.MOCK_PAYMENTS,

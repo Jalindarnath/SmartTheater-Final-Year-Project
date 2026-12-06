@@ -24,6 +24,8 @@ class PaymentProviderError(RuntimeError):
 
 
 def _using_mock() -> bool:
+    if settings.TESTING and settings.MOCK_PAYMENTS:
+        return True
     has_keys = bool(settings.RAZORPAY_KEY_ID.strip() and settings.RAZORPAY_KEY_SECRET.strip())
     if has_keys:
         return False
@@ -127,3 +129,4 @@ def issue_refund(*, razorpay_payment_id: str, amount_inr: float) -> dict:
             return data
     except Exception as exc:
         raise PaymentProviderError(f"Failed issuing Razorpay refund: {exc}") from exc
+

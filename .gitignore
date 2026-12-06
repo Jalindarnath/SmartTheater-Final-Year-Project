@@ -14,6 +14,7 @@ build/
 *.db
 *.sqlite
 *.sqlite3
+SmartTheater/backend/app/ml/artifacts/versions/
 
 # macOS / IDE
 .DS_Store
@@ -23,3 +24,4 @@ build/
 # Frontend
 node_modules/
 SmartTheater/frontend/dist/
+
