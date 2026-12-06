@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -24,7 +25,7 @@ from app.models.booking import (
     RefundRequest,
     RefundStatus,
 )
-from app.models.theater import Screen, Show, ShowSeat, ShowSeatStatus
+from app.models.theater import Screen, Seat, Show, ShowSeat, ShowSeatStatus
 from app.models.user import User
 from app.schemas import (
     BookingCreateRequest,
@@ -166,22 +167,29 @@ def finalize_verified_payment(
     show_id = items[0].show_id if items else None
 
     if show_id and seat_ids:
+        sorted_ids = sorted(set(seat_ids))
         show_seats = (
-            db.query(ShowSeat)
-            .options(joinedload(ShowSeat.seat))
-            .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(seat_ids))
-            .with_for_update()
+            db.execute(
+                select(ShowSeat)
+                .where(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(sorted_ids))
+                .order_by(ShowSeat.seat_id)
+                .with_for_update(of=ShowSeat)
+            )
+            .scalars()
             .all()
         )
+        seat_map = {s.id: s for s in db.query(Seat).filter(Seat.id.in_(sorted_ids)).all()}
     else:
         show_seats = []
+        seat_map = {}
 
     active_locks = seat_lock_service.get_locked_seat_labels(show_id) if show_id else {}
 
     # Determine if all seats are still confirmable for this booking
     seats_confirmable = True
     for ss in show_seats:
-        holder = active_locks.get(ss.seat.seat_label)
+        seat_label = seat_map[ss.seat_id].seat_label
+        holder = active_locks.get(seat_label)
         if ss.status in (ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending):
             if holder is not None and holder != booking.user_id:
                 seats_confirmable = False
@@ -211,7 +219,7 @@ def finalize_verified_payment(
             try:
                 seat_lock_service.release_seat_locks(
                     show_id,
-                    [ss.seat.seat_label for ss in show_seats],
+                    [seat_map[ss.seat_id].seat_label for ss in show_seats],
                     owner_id=booking.user_id,
                 )
             except seat_lock_service.RedisUnavailableError:
@@ -274,20 +282,26 @@ def create_booking(
     except seat_lock_service.RedisUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    sorted_seat_ids = sorted(seat_ids)
     show_seats = (
-        db.query(ShowSeat)
-        .options(joinedload(ShowSeat.seat))
-        .filter(ShowSeat.show_id == show.id, ShowSeat.seat_id.in_(seat_ids))
-        .with_for_update()
+        db.execute(
+            select(ShowSeat)
+            .where(ShowSeat.show_id == show.id, ShowSeat.seat_id.in_(sorted_seat_ids))
+            .order_by(ShowSeat.seat_id)
+            .with_for_update(of=ShowSeat)
+        )
+        .scalars()
         .all()
     )
     if len(show_seats) != len(seat_ids):
         raise HTTPException(status_code=400, detail="One or more seat IDs are invalid for this show.")
 
+    seat_map = {s.id: s for s in db.query(Seat).filter(Seat.id.in_(sorted_seat_ids)).all()}
+
     missing_locks = [
-        ss.seat.seat_label
+        seat_map[ss.seat_id].seat_label
         for ss in show_seats
-        if active_locks.get(ss.seat.seat_label) != current_user.id
+        if active_locks.get(seat_map[ss.seat_id].seat_label) != current_user.id
     ]
     if missing_locks:
         raise HTTPException(
@@ -299,7 +313,7 @@ def create_booking(
         )
 
     unavailable = [
-        ss.seat.seat_label
+        seat_map[ss.seat_id].seat_label
         for ss in show_seats
         if ss.status not in (ShowSeatStatus.available, ShowSeatStatus.locked_temporary)
     ]
@@ -312,10 +326,30 @@ def create_booking(
             },
         )
 
+    # Guard against concurrent duplicate bookings for the same locked seats
+    existing_active = (
+        db.query(BookingItem)
+        .join(Booking, Booking.id == BookingItem.booking_id)
+        .filter(
+            BookingItem.show_id == show.id,
+            BookingItem.seat_id.in_(sorted_seat_ids),
+            Booking.status.in_([BookingStatus.pending, BookingStatus.confirmed]),
+        )
+        .all()
+    )
+    if existing_active:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "One or more seats already belong to an active pending or confirmed booking.",
+                "unavailable_seats": [bi.seat_label for bi in existing_active],
+            },
+        )
+
     ticket_amount = 0.0
     seat_price_map: dict[str, tuple] = {}
     for ss in show_seats:
-        seat = ss.seat
+        seat = seat_map[ss.seat_id]
         ticket_amount += ss.price
         seat_price_map[ss.seat_id] = (ss.price, seat.seat_type.value, seat.seat_label)
 

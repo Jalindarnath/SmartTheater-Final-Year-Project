@@ -1363,5 +1363,93 @@ def test_phase_10_readiness_encryption_privacy_rate_limit_and_prod_guards(client
         reset_rate_limits()
 
 
+def test_postgres_booking_lifecycle_and_20_parallel_bookings(client, seeded_db):
+    import hashlib
+    import hmac
+    from concurrent.futures import ThreadPoolExecutor
+    from app.services import payment_service
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    ).json()
+    headers = {"Authorization": f"Bearer {login['access_token']}"}
+
+    movies = client.get("/api/movies").json()
+    wild = next(m for m in movies if m["title"] == "The Wild Within")
+    shows = client.get(f"/api/movies/{wild['id']}/shows").json()
+    show_id = shows[-1]["id"]
+    seats = [s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["status"] == "Available"]
+    s1, s2, s3 = seats[0], seats[1], seats[2]
+
+    # 1. Lock -> Create Booking -> Payment Order -> Verify -> Ticket -> Cancel (on PostgreSQL)
+    assert client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=headers,
+        json={"seat_ids": [s1["id"], s2["id"]]},
+    ).status_code == 200
+
+    bk_res = client.post(
+        "/api/bookings",
+        headers=headers,
+        json={
+            "show_id": show_id,
+            "seat_ids": [s1["id"], s2["id"]],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+            "payment_method": "upi",
+        },
+    )
+    assert bk_res.status_code == 201
+    bk = bk_res.json()
+
+    order = client.post(f"/api/bookings/{bk['id']}/payment-order", headers=headers)
+    assert order.status_code == 200
+    oid = order.json()["razorpay_order_id"]
+    pid = "pay_pg_lifecycle_001"
+    secret = payment_service.get_key_secret()
+    sig = hmac.new(secret.encode(), f"{oid}|{pid}".encode(), hashlib.sha256).hexdigest()
+
+    ver = client.post(
+        "/api/payments/verify",
+        headers=headers,
+        json={"razorpay_order_id": oid, "razorpay_payment_id": pid, "razorpay_signature": sig},
+    )
+    assert ver.status_code == 200 and ver.json()["status"] == "Confirmed"
+
+    tkt = client.get(f"/api/bookings/{bk['id']}/ticket", headers=headers)
+    assert tkt.status_code == 200 and "<svg" in tkt.json()["qr_svg"]
+
+    can = client.post(f"/api/bookings/{bk['id']}/cancel", headers=headers)
+    assert can.status_code == 200 and can.json()["status"] == "Cancelled"
+
+    # 2. 20 parallel booking attempts for the same locked seat -> exactly 1 success (201), 19 conflicts (409)
+    assert client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=headers,
+        json={"seat_ids": [s3["id"]]},
+    ).status_code == 200
+
+    def _book(_idx: int) -> int:
+        res = client.post(
+            "/api/bookings",
+            headers=headers,
+            json={
+                "show_id": show_id,
+                "seat_ids": [s3["id"]],
+                "contact_email": "arjun.shah@gmail.com",
+                "contact_mobile": "+919876543210",
+                "payment_method": "upi",
+            },
+        )
+        return res.status_code
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        statuses = list(pool.map(_book, range(20)))
+    assert statuses.count(201) == 1, f"Expected 1 created booking, got {statuses}"
+    assert statuses.count(409) == 19, f"Expected 19 conflicts, got {statuses}"
+
+
+
 
 
