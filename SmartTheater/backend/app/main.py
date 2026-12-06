@@ -10,7 +10,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.session import engine
 from app.db.base import Base  # noqa – imports all models so metadata is populated
-from app.api.routes import auth, movies, shows, bookings, support_tickets, analytics, admin_staff
+from app.api.routes import auth, movies, shows, bookings, support_tickets, analytics, admin_staff, admin_operations
 from app.ml import predict as ml_predict
 from app.services import seat_lock_service
 from app.utils.errors import RequestIDMiddleware, register_exception_handlers
@@ -22,6 +22,7 @@ OPENAPI_TAGS = [
     {"name": "Health", "description": "Service health and readiness probes."},
     {"name": "Authentication", "description": "Registration, login, logout, password reset, and user profile endpoints."},
     {"name": "Admin Staff", "description": "Administrator user and role management."},
+    {"name": "Admin Operations", "description": "Administrator CRUD for movies, screens, shows, seat blocking, and discount codes."},
     {"name": "Movies & Shows", "description": "Browse movies, showtimes, and semantic search."},
     {"name": "Shows & Seats", "description": "Show seat map and Redis-backed temporary locks."},
     {"name": "Bookings", "description": "Booking creation, payment verification, e-tickets, and cancellations."},
@@ -69,6 +70,7 @@ def startup():
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin_staff.router, prefix="/api")
+app.include_router(admin_operations.router, prefix="/api")
 app.include_router(movies.router, prefix="/api")
 app.include_router(shows.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")

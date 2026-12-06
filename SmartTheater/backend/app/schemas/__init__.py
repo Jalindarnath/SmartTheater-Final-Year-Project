@@ -115,6 +115,46 @@ class MovieResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SemanticMovieResponse(MovieResponse):
+    score: float
+
+
+class MovieCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = None
+    genre: Optional[str] = None
+    language: str = Field("English", min_length=2, max_length=50)
+    duration_minutes: int = Field(..., gt=0, le=600)
+    rating: Optional[float] = Field(None, ge=0.0, le=10.0)
+    rating_count: Optional[int] = Field(0, ge=0)
+    certification: Optional[str] = None
+    director: Optional[str] = None
+    cast: Optional[str] = None
+    format: Optional[str] = None
+    poster_url: Optional[str] = None
+    trailer_url: Optional[str] = None
+    is_active: bool = True
+    critics_choice: bool = False
+
+
+class MovieUpdateRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    genre: Optional[str] = None
+    language: Optional[str] = None
+    duration_minutes: Optional[int] = Field(None, gt=0, le=600)
+    rating: Optional[float] = Field(None, ge=0.0, le=10.0)
+    rating_count: Optional[int] = Field(None, ge=0)
+    certification: Optional[str] = None
+    director: Optional[str] = None
+    cast: Optional[str] = None
+    format: Optional[str] = None
+    poster_url: Optional[str] = None
+    trailer_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    critics_choice: Optional[bool] = None
+
+
 # ══════════════════════════════════════════════════════════════
 # THEATERS & SHOWS
 # ══════════════════════════════════════════════════════════════
@@ -132,7 +172,94 @@ class ScreenResponse(BaseModel):
     id: str
     screen_number: int
     screen_format: Optional[str]
+    total_rows: int = 10
+    total_cols: int = 12
     theater: TheaterResponse
+
+    model_config = {"from_attributes": True}
+
+
+class TheaterCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    location: str = Field(..., min_length=2, max_length=200)
+    distance_km: Optional[float] = Field(None, ge=0.0)
+
+
+class ScreenCreateRequest(BaseModel):
+    theater_id: str
+    screen_number: int = Field(..., ge=1)
+    screen_format: Optional[str] = "2D"
+    total_rows: int = Field(8, ge=1, le=20)
+    total_cols: int = Field(10, ge=1, le=30)
+    premium_rows: List[str] = Field(default_factory=lambda: ["F", "G", "H", "J", "K"])
+
+
+class ScreenUpdateRequest(BaseModel):
+    screen_number: Optional[int] = Field(None, ge=1)
+    screen_format: Optional[str] = None
+
+
+class ShowCreateRequest(BaseModel):
+    movie_id: str
+    screen_id: str
+    show_datetime: datetime
+    standard_price: float = Field(220.0, gt=0)
+    premium_price: float = Field(320.0, gt=0)
+    convenience_fee: float = Field(40.0, ge=0)
+    gst_rate: float = Field(0.18, ge=0, le=1)
+    cancellation_cutoff_hours: int = Field(2, ge=0)
+    language: Optional[str] = None
+
+
+class ShowUpdateRequest(BaseModel):
+    show_datetime: Optional[datetime] = None
+    standard_price: Optional[float] = Field(None, gt=0)
+    premium_price: Optional[float] = Field(None, gt=0)
+    convenience_fee: Optional[float] = Field(None, ge=0)
+    cancellation_cutoff_hours: Optional[int] = Field(None, ge=0)
+    is_active: Optional[bool] = None
+    language: Optional[str] = None
+
+
+class DiscountCodeCreateRequest(BaseModel):
+    code: str = Field(..., min_length=2, max_length=50)
+    description: Optional[str] = None
+    discount_percent: Optional[float] = Field(None, gt=0, le=100)
+    discount_amount: Optional[float] = Field(None, gt=0)
+    max_discount: Optional[float] = Field(None, gt=0)
+    min_booking_amount: float = Field(0.0, ge=0)
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+    usage_limit: Optional[int] = Field(None, ge=1)
+    is_active: bool = True
+
+
+class DiscountCodeUpdateRequest(BaseModel):
+    description: Optional[str] = None
+    discount_percent: Optional[float] = Field(None, gt=0, le=100)
+    discount_amount: Optional[float] = Field(None, gt=0)
+    max_discount: Optional[float] = Field(None, gt=0)
+    min_booking_amount: Optional[float] = Field(None, ge=0)
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+    usage_limit: Optional[int] = Field(None, ge=1)
+    is_active: Optional[bool] = None
+
+
+class DiscountCodeResponse(BaseModel):
+    id: str
+    code: str
+    description: Optional[str]
+    discount_percent: Optional[float]
+    discount_amount: Optional[float]
+    max_discount: Optional[float]
+    min_booking_amount: float
+    valid_from: Optional[datetime]
+    valid_until: Optional[datetime]
+    usage_limit: Optional[int]
+    times_used: int
+    is_active: bool
+    created_at: datetime
 
     model_config = {"from_attributes": True}
 

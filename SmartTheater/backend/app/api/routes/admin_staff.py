@@ -91,3 +91,4 @@ def update_staff_user(
     db.commit()
     db.refresh(user)
     return user
+

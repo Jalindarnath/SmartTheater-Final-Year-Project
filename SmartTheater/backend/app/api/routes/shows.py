@@ -40,7 +40,7 @@ def get_show_seats(show_id: str, db: Session = Depends(get_db)):
         seat: Seat = ss.seat
         effective_status = ss.status.value
         if ss.status == ShowSeatStatus.available and seat.id in redis_locks:
-            effective_status = "locked"
+            effective_status = ShowSeatStatus.locked_temporary.value
 
         results.append(SeatResponse(
             id=seat.id,
@@ -88,7 +88,7 @@ def lock_show_seats(
         show_id=show_id,
         seat_ids=seat_ids,
         ttl_seconds=seat_lock_service.DEFAULT_LOCK_TTL_SECONDS,
-        status="locked",
+        status=ShowSeatStatus.locked_temporary.value,
     )
 
 
@@ -105,5 +105,5 @@ def unlock_show_seats(
         show_id=show_id,
         seat_ids=seat_ids,
         ttl_seconds=0,
-        status="available",
+        status=ShowSeatStatus.available.value,
     )

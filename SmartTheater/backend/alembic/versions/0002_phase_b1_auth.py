@@ -60,3 +60,4 @@ def downgrade() -> None:
         op.execute("ALTER TYPE user_role RENAME VALUE 'Customer' TO 'customer'")
         op.execute("ALTER TYPE user_role RENAME VALUE 'Support Staff' TO 'support_staff'")
         op.execute("ALTER TYPE user_role RENAME VALUE 'Administrator' TO 'admin'")
+

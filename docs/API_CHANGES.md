@@ -33,6 +33,17 @@ This document records backend API contract additions and fixes for the frontend 
 - Enforced temporary account lockout (`423 Locked` for 15 minutes) after 5 consecutive failed logins.
 - Added Administrator staff management endpoints (`POST /api/admin/staff`, `GET /api/admin/staff`, `PATCH /api/admin/staff/{user_id}`).
 
+## Phase B2 Updates (Movies, Semantic Search, Screens, Shows, Discounts)
+- `ShowSeat.status` values updated to the 5 canonical SRS states: `Available`, `Locked_Temporary`, `Booking_Pending`, `Booked`, `Maintenance_Blocked` (replaces `available`, `locked`, `booked`, `blocked`).
+- `GET /api/movies` now supports `date`, `language`, `genre`, `screen`, and `q` (keeping `search` as a legacy alias).
+- Added `GET /api/movies/search/semantic?q=&limit=` (masks PII before embedding, uses pgvector cosine distance, returns `503` if local embedder or pgvector is unavailable).
+- Added Administrator CRUD endpoints:
+  - `POST/PATCH/DELETE /api/admin/movies` (auto-regenerates `MovieEmbedding`).
+  - `GET/POST /api/admin/theaters`, `GET/POST/PATCH/DELETE /api/admin/screens` (auto-creates `Seat` layout).
+  - `GET/POST/PATCH/DELETE /api/admin/shows` (overlap detection + auto-creates `ShowSeat` rows).
+  - `PATCH /api/admin/shows/{show_id}/seats/{seat_id}/block` & `/release`.
+  - `GET/POST/PATCH/DELETE /api/admin/discount-codes`.
+
 4. **Bookings (`POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`)**
    - `POST /api/bookings` strictly requires `contact_email`, `contact_mobile` (not `customer_email`/`customer_mobile`), and valid UUIDs for `show_id` and `seat_ids` (seat labels like `"H7"` are rejected with `422`).
    - `BookingItemResponse` now includes `show_id` and `seat_id` UUIDs alongside `seat_label`, `seat_type`, `price`.

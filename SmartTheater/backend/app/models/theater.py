@@ -98,9 +98,11 @@ class Show(Base):
 
 
 class ShowSeatStatus(str, enum.Enum):
-    available = "available"
-    booked = "booked"
-    blocked = "blocked"        # blocked by theater management
+    available = "Available"
+    locked_temporary = "Locked_Temporary"
+    booking_pending = "Booking_Pending"
+    booked = "Booked"
+    maintenance_blocked = "Maintenance_Blocked"
 
 
 class ShowSeat(Base):

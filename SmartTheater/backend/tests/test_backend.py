@@ -140,7 +140,7 @@ def test_booking_payment_discount_and_refund_flow(client, seeded_db):
     show_id = shows[-1]["id"]
 
     seats = client.get(f"/api/shows/{show_id}/seats").json()
-    avail_ids = [s["id"] for s in seats if s["status"] == "available"][:2]
+    avail_ids = [s["id"] for s in seats if s["status"] == "Available"][:2]
     assert len(avail_ids) == 2
 
     # Create Pending booking with SMART50 discount
@@ -265,7 +265,7 @@ def test_redis_seat_lock_and_conflict(client):
     wild = next(m for m in movies if m["title"] == "The Wild Within")
     show_id = client.get(f"/api/movies/{wild['id']}/shows").json()[0]["id"]
     seats = client.get(f"/api/shows/{show_id}/seats").json()
-    target_seat = next(s["id"] for s in seats if s["status"] == "available")
+    target_seat = next(s["id"] for s in seats if s["status"] == "Available")
 
     # Customer 1 locks seat
     lock_res = client.post(
@@ -274,11 +274,11 @@ def test_redis_seat_lock_and_conflict(client):
         json={"seat_ids": [target_seat]},
     )
     assert lock_res.status_code == 200
-    assert lock_res.json()["status"] == "locked"
+    assert lock_res.json()["status"] == "Locked_Temporary"
 
-    # Seat shows as locked in seat map
+    # Seat shows as Locked_Temporary in seat map
     updated_seats = client.get(f"/api/shows/{show_id}/seats").json()
-    assert next(s for s in updated_seats if s["id"] == target_seat)["status"] == "locked"
+    assert next(s for s in updated_seats if s["id"] == target_seat)["status"] == "Locked_Temporary"
 
     # Customer 2 gets 409 Conflict trying to lock or book the same seat
     conflict_lock = client.post(
@@ -288,7 +288,7 @@ def test_redis_seat_lock_and_conflict(client):
     )
     assert conflict_lock.status_code == 409
 
-    # Customer 1 unlocks -> seat returns to available
+    # Customer 1 unlocks -> seat returns to Available
     unlock_res = client.post(
         f"/api/shows/{show_id}/seats/unlock",
         headers={"Authorization": f"Bearer {c1}"},
@@ -296,7 +296,7 @@ def test_redis_seat_lock_and_conflict(client):
     )
     assert unlock_res.status_code == 200
     after_seats = client.get(f"/api/shows/{show_id}/seats").json()
-    assert next(s for s in after_seats if s["id"] == target_seat)["status"] == "available"
+    assert next(s for s in after_seats if s["id"] == target_seat)["status"] == "Available"
 
 
 def test_phase_a1_health_errors_request_id_and_pagination(client):
@@ -547,6 +547,132 @@ def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db
         f"/api/support-tickets/{arjun_tickets[0]['id']}",
         headers={"Authorization": f"Bearer {riya_token}"},
     ).status_code == 403
+
+
+def test_phase_b2_movies_semantic_screens_shows_block_and_discounts(client, seeded_db):
+    from app.services import embedding_service
+
+    admin_token = client.post(
+        "/api/auth/login",
+        json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Public filters (q, language, screen, date)
+    jp = client.get("/api/movies?language=Japanese").json()
+    assert len(jp) == 1 and jp[0]["title"] == "Midnight in Kyoto"
+    imax = client.get("/api/movies?screen=IMAX").json()
+    assert any(m["title"] == "The Last Orbit" for m in imax)
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    by_date = client.get(f"/api/movies?date={tomorrow}").json()
+    assert len(by_date) == 4
+
+    # 2. Semantic search returns 503 when embedder is unavailable, while GET /movies works
+    embedding_service.set_embedder(None)
+    sem_503 = client.get("/api/movies/search/semantic?q=space+astronaut")
+    assert sem_503.status_code == 503
+    assert client.get("/api/movies").status_code == 200
+
+    # With pluggable embedder, PII is masked before embedding and top-k scores return
+    seen_texts = []
+
+    def _mock_embed(clean_text: str) -> list[float]:
+        seen_texts.append(clean_text)
+        # Match dimensionality (384) and favor "space" query
+        vec = [0.0] * 384
+        vec[0] = 1.0 if "space" in clean_text.lower() or "orbit" in clean_text.lower() else 0.1
+        vec[1] = 0.5
+        return vec
+
+    embedding_service.set_embedder(_mock_embed)
+    try:
+        new_movie = client.post(
+            "/api/admin/movies",
+            headers=headers,
+            json={
+                "title": "Deep Space Odyssey",
+                "description": "Astronaut mission beyond Mars.",
+                "genre": "Sci-fi",
+                "language": "English",
+                "duration_minutes": 120,
+            },
+        )
+        assert new_movie.status_code == 201
+        sem_ok = client.get("/api/movies/search/semantic?q=space+movie+arjun@gmail.com+9876543210&limit=2")
+        assert sem_ok.status_code == 200
+        assert len(sem_ok.json()) == 2
+        assert "[EMAIL]" in seen_texts[-1]
+        assert "[PHONE]" in seen_texts[-1]
+        assert "arjun@gmail.com" not in seen_texts[-1]
+    finally:
+        embedding_service.set_embedder(None)
+
+    # 3. Screen creation creates Seat rows; Show creation rejects overlaps and creates ShowSeat rows
+    theaters = client.get("/api/admin/theaters", headers=headers).json()
+    screen_res = client.post(
+        "/api/admin/screens",
+        headers=headers,
+        json={
+            "theater_id": theaters[0]["id"],
+            "screen_number": 9,
+            "screen_format": "IMAX 3D",
+            "total_rows": 3,
+            "total_cols": 4,
+            "premium_rows": ["C"],
+        },
+    )
+    assert screen_res.status_code == 201
+    screen_id = screen_res.json()["id"]
+
+    start_dt = datetime.now(timezone.utc) + timedelta(days=5, hours=2)
+    movie_id = new_movie.json()["id"]
+    sh1 = client.post(
+        "/api/admin/shows",
+        headers=headers,
+        json={
+            "movie_id": movie_id,
+            "screen_id": screen_id,
+            "show_datetime": start_dt.isoformat(),
+            "standard_price": 250.0,
+            "premium_price": 350.0,
+        },
+    )
+    assert sh1.status_code == 201
+    assert sh1.json()["available_seats"] == 12
+    show_id = sh1.json()["id"]
+
+    # Overlapping show (30 min later while 120-min movie is playing) -> 409
+    overlap = client.post(
+        "/api/admin/shows",
+        headers=headers,
+        json={
+            "movie_id": movie_id,
+            "screen_id": screen_id,
+            "show_datetime": (start_dt + timedelta(minutes=30)).isoformat(),
+        },
+    )
+    assert overlap.status_code == 409
+
+    # 4. Block & release ShowSeat (only Available <-> Maintenance_Blocked)
+    seats = client.get(f"/api/shows/{show_id}/seats").json()
+    seat_id = seats[0]["id"]
+    blk = client.patch(f"/api/admin/shows/{show_id}/seats/{seat_id}/block", headers=headers)
+    assert blk.status_code == 200 and blk.json()["status"] == "Maintenance_Blocked"
+    # Blocking again fails with 409
+    assert client.patch(f"/api/admin/shows/{show_id}/seats/{seat_id}/block", headers=headers).status_code == 409
+    rel = client.patch(f"/api/admin/shows/{show_id}/seats/{seat_id}/release", headers=headers)
+    assert rel.status_code == 200 and rel.json()["status"] == "Available"
+
+    # 5. Discount code CRUD
+    dc = client.post(
+        "/api/admin/discount-codes",
+        headers=headers,
+        json={"code": "FESTIVE25", "discount_percent": 25.0, "max_discount": 150.0},
+    )
+    assert dc.status_code == 201 and dc.json()["code"] == "FESTIVE25"
+    dc_id = dc.json()["id"]
+    assert client.patch(f"/api/admin/discount-codes/{dc_id}", headers=headers, json={"is_active": False}).status_code == 200
+    assert client.delete(f"/api/admin/discount-codes/{dc_id}", headers=headers).status_code == 200
 
 
 def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
