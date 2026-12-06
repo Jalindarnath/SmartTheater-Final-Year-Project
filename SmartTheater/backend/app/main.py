@@ -1,22 +1,37 @@
 """
 SmartTheater FastAPI application entry point.
+Includes lifespan-managed startup, ML model loading, and 30-second Redis seat-lock expiry sweep.
 """
 
+import asyncio
+from contextlib import asynccontextmanager
 import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.api.routes import (
+    admin_operations,
+    admin_staff,
+    analytics,
+    auth,
+    bookings,
+    movies,
+    shows,
+    support_tickets,
+)
 from app.core.config import settings
-from app.db.session import engine
 from app.db.base import Base  # noqa – imports all models so metadata is populated
-from app.api.routes import auth, movies, shows, bookings, support_tickets, analytics, admin_staff, admin_operations
+from app.db.session import SessionLocal, engine
 from app.ml import predict as ml_predict
 from app.services import seat_lock_service
 from app.utils.errors import RequestIDMiddleware, register_exception_handlers
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+SWEEP_INTERVAL_SECONDS = 30
 
 OPENAPI_TAGS = [
     {"name": "Health", "description": "Service health and readiness probes."},
@@ -30,32 +45,28 @@ OPENAPI_TAGS = [
     {"name": "Admin Analytics", "description": "Platform operational and AI triage analytics."},
 ]
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.VERSION,
-    description=(
-        "SmartTheater: Intelligent Movie Booking and Automated Support Ticket "
-        "Triage and Routing System."
-    ),
-    openapi_tags=OPENAPI_TAGS,
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
-)
 
-app.add_middleware(RequestIDMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-register_exception_handlers(app)
+async def _seat_lock_reconciliation_loop(stop_event: asyncio.Event) -> None:
+    """Periodically sweep expired Redis locks and reset PostgreSQL ShowSeat rows to Available."""
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=SWEEP_INTERVAL_SECONDS)
+            break
+        except asyncio.TimeoutError:
+            pass
+        db = SessionLocal()
+        try:
+            reset_count = seat_lock_service.reconcile_expired_show_seats(db)
+            if reset_count:
+                logger.info("Reconciled %d expired ShowSeat locks back to Available.", reset_count)
+        except Exception as exc:
+            logger.warning("Seat-lock reconciliation sweep failed: %s", exc)
+        finally:
+            db.close()
 
 
-@app.on_event("startup")
-def startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     if settings.TESTING:
         logger.info("Test mode: ensuring SQLite test tables exist...")
         Base.metadata.create_all(bind=engine)
@@ -67,6 +78,46 @@ def startup():
     else:
         logger.warning("ML model not found. Run 'python -m app.ml.train' to train the model.")
 
+    stop_event = asyncio.Event()
+    sweep_task = None
+    if not settings.TESTING:
+        sweep_task = asyncio.create_task(_seat_lock_reconciliation_loop(stop_event))
+
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if sweep_task is not None:
+            sweep_task.cancel()
+            try:
+                await sweep_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.VERSION,
+    description=(
+        "SmartTheater: Intelligent Movie Booking and Automated Support Ticket "
+        "Triage and Routing System."
+    ),
+    openapi_tags=OPENAPI_TAGS,
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    lifespan=lifespan,
+)
+
+app.add_middleware(RequestIDMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+register_exception_handlers(app)
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin_staff.router, prefix="/api")

@@ -675,6 +675,104 @@ def test_phase_b2_movies_semantic_screens_shows_block_and_discounts(client, seed
     assert client.delete(f"/api/admin/discount-codes/{dc_id}", headers=headers).status_code == 200
 
 
+def test_phase_b3_atomic_redis_locks_rollback_expiry_and_concurrency(client, seeded_db, fake_redis):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.services import seat_lock_service
+
+    c1 = client.post(
+        "/api/auth/login",
+        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+    ).json()
+    c2 = client.post(
+        "/api/auth/login",
+        json={"email": "riya.patel@gmail.com", "password": "Demo@1234"},
+    ).json()
+    h1 = {"Authorization": f"Bearer {c1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {c2['access_token']}"}
+
+    movies = client.get("/api/movies").json()
+    kyoto = next(m for m in movies if m["title"] == "Midnight in Kyoto")
+    show_id = client.get(f"/api/movies/{kyoto['id']}/shows").json()[0]["id"]
+    seats = client.get(f"/api/shows/{show_id}/seats").json()
+    s1, s2, s3 = seats[0], seats[1], seats[2]
+
+    # 1. Key format lock:show:{show_id}:seat:{seat_no} & TTL 600
+    lock_one = client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=h1,
+        json={"seat_ids": [s2["id"]]},
+    )
+    assert lock_one.status_code == 200
+    assert lock_one.json()["expires_at"] is not None
+    expected_key = f"lock:show:{show_id}:seat:{s2['seat_label']}"
+    assert fake_redis.get(expected_key) == c1["user_id"]
+    assert 590 <= fake_redis.ttl(expected_key) <= 600
+
+    # 2. All-or-nothing rollback: Customer 2 tries [s1, s2] -> 409, AND s1 is NOT left locked
+    partial = client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=h2,
+        json={"seat_ids": [s1["id"], s2["id"]]},
+    )
+    assert partial.status_code == 409
+    assert s2["seat_label"] in partial.json()["error"]["details"]["unavailable_seats"]
+    assert fake_redis.get(f"lock:show:{show_id}:seat:{s1['seat_label']}") is None
+
+    # 3. Owner-only release: Customer 2 cannot unlock Customer 1's seat via DELETE
+    client.request(
+        "DELETE",
+        f"/api/shows/{show_id}/seat-locks",
+        headers=h2,
+        json={"seat_ids": [s2["id"]]},
+    )
+    assert fake_redis.get(expected_key) == c1["user_id"]
+
+    # Customer 1 unlocks via DELETE -> ShowSeat returns to Available
+    rel = client.request(
+        "DELETE",
+        f"/api/shows/{show_id}/seat-locks",
+        headers=h1,
+        json={"seat_ids": [s2["id"]]},
+    )
+    assert rel.status_code == 200
+    assert fake_redis.get(expected_key) is None
+    assert next(s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["id"] == s2["id"])["status"] == "Available"
+
+    # 4. Expiry reconciliation on read: simulate TTL expiry in Redis
+    assert client.post(f"/api/shows/{show_id}/seat-locks", headers=h1, json={"seat_ids": [s3["id"]]}).status_code == 200
+    fake_redis.delete(f"lock:show:{show_id}:seat:{s3['seat_label']}")
+    seats_after_expiry = client.get(f"/api/shows/{show_id}/seats").json()
+    assert next(s for s in seats_after_expiry if s["id"] == s3["id"])["status"] == "Available"
+
+    # 5. Concurrency: 20 parallel lock attempts for same seat -> exactly 1 succeeds, 19 get 409
+    # Test directly against atomic Redis service (shared SQLite session is single-threaded)
+    def _attempt(idx: int):
+        ok, _, _ = seat_lock_service.acquire_seat_locks(show_id, [s1["seat_label"]], owner_id=f"user-{idx}")
+        return 200 if ok else 409
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        statuses = list(pool.map(_attempt, range(20)))
+    assert statuses.count(200) == 1
+    assert statuses.count(409) == 19
+
+    # 6. Redis unreachable -> 503 Service Unavailable (never falls back to DB-only)
+    class _BrokenRedis:
+        def ping(self):
+            raise ConnectionError("Redis down")
+        def set(self, *a, **kw):
+            raise ConnectionError("Redis down")
+        def scan_iter(self, *a, **kw):
+            raise ConnectionError("Redis down")
+
+    seat_lock_service.set_redis_client(_BrokenRedis())
+    down_res = client.post(
+        f"/api/shows/{show_id}/seat-locks",
+        headers=h1,
+        json={"seat_ids": [s2["id"]]},
+    )
+    assert down_res.status_code == 503
+
+
 def test_alembic_sqlite_upgrade_and_postgres_sql_generation(tmp_path):
     # 1. Run Alembic upgrade head on temporary SQLite DB (test-only)
     sqlite_db = tmp_path / "alembic_check.db"

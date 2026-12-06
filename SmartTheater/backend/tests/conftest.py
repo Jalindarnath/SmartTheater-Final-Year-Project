@@ -1,8 +1,9 @@
-"""Pytest configuration using an isolated SQLite test database and in-memory Redis stub."""
+"""Pytest configuration using an isolated SQLite test database and thread-safe in-memory Redis stub."""
 
 import fnmatch
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -25,12 +26,13 @@ from app.services import seat_lock_service
 
 
 class InMemoryRedis:
-    """Minimal in-memory Redis stub supporting eval, scan_iter, mget, delete, and ping."""
+    """Thread-safe in-memory Redis stub supporting SET NX EX, GET, Lua compare-and-delete, SCAN, MGET, DEL, PING."""
 
     def __init__(self):
         self._store: dict[str, tuple[str, float | None]] = {}
+        self._lock = threading.Lock()
 
-    def _purge_expired(self):
+    def _purge_expired_locked(self):
         now = time.monotonic()
         expired = [k for k, (_, exp) in self._store.items() if exp is not None and now >= exp]
         for k in expired:
@@ -39,49 +41,67 @@ class InMemoryRedis:
     def ping(self) -> bool:
         return True
 
-    def eval(self, script: str, numkeys: int, *keys_and_args):
-        self._purge_expired()
-        keys = list(keys_and_args[:numkeys])
-        args = list(keys_and_args[numkeys:])
-        user_id = args[0]
+    def get(self, key: str):
+        with self._lock:
+            self._purge_expired_locked()
+            entry = self._store.get(key)
+            return entry[0] if entry else None
 
-        if "SET" in script:
-            ttl = int(args[1])
+    def set(self, key: str, value: str, nx: bool = False, ex: int | None = None) -> bool:
+        with self._lock:
+            self._purge_expired_locked()
+            if nx and key in self._store:
+                return False
+            exp = (time.monotonic() + ex) if ex is not None else None
+            self._store[key] = (value, exp)
+            return True
+
+    def ttl(self, key: str) -> int:
+        with self._lock:
+            self._purge_expired_locked()
+            entry = self._store.get(key)
+            if not entry:
+                return -2
+            if entry[1] is None:
+                return -1
+            return max(0, int(round(entry[1] - time.monotonic())))
+
+    def eval(self, script: str, numkeys: int, *keys_and_args):
+        with self._lock:
+            self._purge_expired_locked()
+            keys = list(keys_and_args[:numkeys])
+            args = list(keys_and_args[numkeys:])
+            owner_id = args[0]
+
+            deleted = 0
             for k in keys:
                 entry = self._store.get(k)
-                if entry is not None and entry[0] != user_id:
-                    return 0
-            exp = time.monotonic() + ttl
-            for k in keys:
-                self._store[k] = (user_id, exp)
-            return 1
-
-        released = 0
-        for k in keys:
-            entry = self._store.get(k)
-            if entry is not None and entry[0] == user_id:
-                del self._store[k]
-                released += 1
-        return released
+                if entry is not None and entry[0] == owner_id:
+                    del self._store[k]
+                    deleted += 1
+            return deleted
 
     def delete(self, *keys) -> int:
-        self._purge_expired()
-        count = 0
-        for k in keys:
-            if k in self._store:
-                del self._store[k]
-                count += 1
-        return count
+        with self._lock:
+            self._purge_expired_locked()
+            count = 0
+            for k in keys:
+                if k in self._store:
+                    del self._store[k]
+                    count += 1
+            return count
 
     def scan_iter(self, match: str = "*"):
-        self._purge_expired()
-        for k in list(self._store.keys()):
-            if fnmatch.fnmatch(k, match):
-                yield k
+        with self._lock:
+            self._purge_expired_locked()
+            matched = [k for k in self._store.keys() if fnmatch.fnmatch(k, match)]
+        for k in matched:
+            yield k
 
     def mget(self, keys):
-        self._purge_expired()
-        return [self._store[k][0] if k in self._store else None for k in keys]
+        with self._lock:
+            self._purge_expired_locked()
+            return [self._store[k][0] if k in self._store else None for k in keys]
 
 
 @pytest.fixture(scope="function")
@@ -113,8 +133,13 @@ def seeded_db(db_session):
 
 
 @pytest.fixture(scope="function")
-def client(seeded_db):
-    seat_lock_service.set_redis_client(InMemoryRedis())
+def fake_redis():
+    return InMemoryRedis()
+
+
+@pytest.fixture(scope="function")
+def client(seeded_db, fake_redis):
+    seat_lock_service.set_redis_client(fake_redis)
 
     def _override_get_db():
         try:

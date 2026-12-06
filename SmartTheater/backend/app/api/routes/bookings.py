@@ -122,8 +122,11 @@ def create_booking(
 
     seat_ids = list(dict.fromkeys(payload.seat_ids))
 
+    seat_lock_service.reconcile_expired_show_seats(db, show_id=show.id)
+
     show_seats = (
         db.query(ShowSeat)
+        .options(joinedload(ShowSeat.seat))
         .filter(ShowSeat.show_id == show.id, ShowSeat.seat_id.in_(seat_ids))
         .with_for_update()
         .all()
@@ -132,18 +135,42 @@ def create_booking(
     if len(show_seats) != len(seat_ids):
         raise HTTPException(status_code=400, detail="One or more seat IDs are invalid for this show.")
 
-    unavailable = [ss.seat_id for ss in show_seats if ss.status != ShowSeatStatus.available]
+    active_locks = seat_lock_service.get_locked_seat_labels(show.id)
+    unavailable = []
+    for ss in show_seats:
+        if ss.status == ShowSeatStatus.available:
+            continue
+        if (
+            ss.status == ShowSeatStatus.locked_temporary
+            and active_locks.get(ss.seat.seat_label) == current_user.id
+        ):
+            continue
+        unavailable.append(ss.seat.seat_label)
+
     if unavailable:
         raise HTTPException(
             status_code=409,
-            detail="Seats are no longer available. Please re-select your seats.",
+            detail={
+                "message": "Seats are no longer available. Please re-select your seats.",
+                "unavailable_seats": unavailable,
+            },
         )
 
-    # Acquire or verify Redis hold for the current user
-    if not seat_lock_service.acquire_seat_locks(show.id, seat_ids, current_user.id):
+    seat_labels = [ss.seat.seat_label for ss in show_seats]
+    try:
+        acquired, conflict_labels, _ = seat_lock_service.acquire_seat_locks(
+            show.id, seat_labels, current_user.id
+        )
+    except seat_lock_service.RedisUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if not acquired:
         raise HTTPException(
             status_code=409,
-            detail="One or more seats are currently held by another user.",
+            detail={
+                "message": "One or more seats are currently held by another user.",
+                "unavailable_seats": conflict_labels,
+            },
         )
 
     # Server-side pricing
@@ -287,7 +314,14 @@ def simulate_payment(
                 .with_for_update()
                 .all()
             )
-            if any(ss.status != ShowSeatStatus.available for ss in show_seats):
+            if any(
+                ss.status not in (
+                    ShowSeatStatus.available,
+                    ShowSeatStatus.locked_temporary,
+                    ShowSeatStatus.booking_pending,
+                )
+                for ss in show_seats
+            ):
                 raise HTTPException(
                     status_code=409,
                     detail="One or more seats were booked by another user before payment completed.",
@@ -315,11 +349,14 @@ def simulate_payment(
     # Release Redis temporary locks if any were held for a pending booking
     items = booking.items
     if items:
-        seat_lock_service.release_seat_locks(
-            items[0].show_id,
-            [item.seat_id for item in items],
-            user_id=current_user.id,
-        )
+        try:
+            seat_lock_service.release_seat_locks(
+                items[0].show_id,
+                [item.seat_label for item in items],
+                owner_id=current_user.id,
+            )
+        except seat_lock_service.RedisUnavailableError:
+            pass
 
     return _booking_to_response(booking, db)
 
@@ -422,10 +459,13 @@ def cancel_booking(
     # Release Redis temporary locks if any were held for a pending booking
     items = booking.items
     if items:
-        seat_lock_service.release_seat_locks(
-            items[0].show_id,
-            [item.seat_id for item in items],
-            user_id=current_user.id,
-        )
+        try:
+            seat_lock_service.release_seat_locks(
+                items[0].show_id,
+                [item.seat_label for item in items],
+                owner_id=current_user.id,
+            )
+        except seat_lock_service.RedisUnavailableError:
+            pass
 
     return _booking_to_response(booking, db)

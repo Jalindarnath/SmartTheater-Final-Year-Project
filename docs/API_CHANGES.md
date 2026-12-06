@@ -44,6 +44,12 @@ This document records backend API contract additions and fixes for the frontend 
   - `PATCH /api/admin/shows/{show_id}/seats/{seat_id}/block` & `/release`.
   - `GET/POST/PATCH/DELETE /api/admin/discount-codes`.
 
+## Phase B3 Updates (Redis Seat Locking & Reconciliation)
+- Added `POST /api/shows/{show_id}/seat-locks` (all-or-nothing atomic Redis `SET lock:show:{id}:seat:{no} owner NX EX 600`, returns `expires_at` or `409` with `unavailable_seats`, or `503` if Redis is down).
+- Added `DELETE /api/shows/{show_id}/seat-locks` (owner-checked Lua release + resets `ShowSeat` -> `Available`).
+- Kept `POST /api/shows/{show_id}/seats/lock` and `POST /api/shows/{show_id}/seats/unlock` as aliases.
+- Added automatic expiry reconciliation on seat-map reads (`GET /api/shows/{id}/seats`) and via a 30-second background sweep in FastAPI `lifespan`.
+
 4. **Bookings (`POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`)**
    - `POST /api/bookings` strictly requires `contact_email`, `contact_mobile` (not `customer_email`/`customer_mobile`), and valid UUIDs for `show_id` and `seat_ids` (seat labels like `"H7"` are rejected with `422`).
    - `BookingItemResponse` now includes `show_id` and `seat_id` UUIDs alongside `seat_label`, `seat_type`, `price`.

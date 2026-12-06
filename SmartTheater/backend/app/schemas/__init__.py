@@ -298,10 +298,16 @@ class SeatLockRequest(BaseModel):
     seat_ids: List[str] = Field(..., min_length=1, max_length=10)
 
 
+class SeatUnlockRequest(BaseModel):
+    seat_ids: Optional[List[str]] = None
+
+
 class SeatLockResponse(BaseModel):
     show_id: str
     seat_ids: List[str]
+    seat_labels: List[str] = []
     ttl_seconds: int
+    expires_at: Optional[datetime] = None
     status: str
 
 
