@@ -210,6 +210,7 @@ def list_my_tickets(
 
 
 @router.get("/staff/all", response_model=List[TicketListResponse])
+@router.get("/all", response_model=List[TicketListResponse], include_in_schema=False)
 def list_all_tickets_staff(
     response: Response,
     status_filter: Optional[str] = Query(None, alias="status"),

@@ -1656,6 +1656,213 @@ def test_payment_modes_mock_pay_and_shows_date_filter(client):
         settings.ENV = orig_env
 
 
+def test_customer_refund_visibility_and_refunds_mine(client):
+    c1 = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    c2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+
+    h1 = {"Authorization": f"Bearer {c1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {c2['access_token']}"}
+    hs = {"Authorization": f"Bearer {staff['access_token']}"}
+
+    movies = client.get("/api/movies").json()
+    show_id = client.get(f"/api/movies/{movies[0]['id']}/shows").json()[-1]["id"]
+    seat = next(s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["status"] == "Available")
+
+    assert client.post(f"/api/shows/{show_id}/seat-locks", headers=h1, json={"seat_ids": [seat["id"]]}).status_code == 200
+    bk = client.post(
+        "/api/bookings",
+        headers=h1,
+        json={
+            "show_id": show_id,
+            "seat_ids": [seat["id"]],
+            "contact_email": "arjun.shah@gmail.com",
+            "contact_mobile": "+919876543210",
+        },
+    ).json()
+    assert client.post(f"/api/bookings/{bk['id']}/mock-pay", headers=h1, json={"outcome": "success"}).status_code == 200
+
+    # Cancel booking -> must show pending staff approval (never "refunded") and nested refund_request
+    can = client.post(f"/api/bookings/{bk['id']}/cancel", headers=h1)
+    assert can.status_code == 200
+    can_body = can.json()
+    assert can_body["status"] == "Cancelled"
+    assert "pending staff approval" in (can_body["cancellation_message"] or "").lower()
+    assert "refunded" not in (can_body["cancellation_message"] or "").lower()
+    assert can_body["refund_request"] is not None
+    assert can_body["refund_request"]["status"] == "Pending"
+    assert can_body["refund_request"]["decided_at"] is None
+    assert can_body["refund_request"]["amount"] > 0
+
+    # Visible on GET /bookings and GET /bookings/{id}
+    detail = client.get(f"/api/bookings/{bk['id']}", headers=h1)
+    assert detail.status_code == 200
+    assert detail.json()["refund_request"]["id"] == can_body["refund_request"]["id"]
+
+    listing = client.get("/api/bookings?filter=cancelled", headers=h1)
+    assert listing.status_code == 200
+    listed_bk = next(b for b in listing.json() if b["id"] == bk["id"])
+    assert listed_bk["refund_request"]["status"] == "Pending"
+
+    # GET /refund-requests/mine shows only Arjun's requests, not Riya's
+    mine_c1 = client.get("/api/refund-requests/mine", headers=h1)
+    assert mine_c1.status_code == 200
+    assert any(r["booking_id"] == bk["id"] for r in mine_c1.json())
+
+    mine_c2 = client.get("/api/refund-requests/mine", headers=h2)
+    assert mine_c2.status_code == 200
+    assert not any(r["booking_id"] == bk["id"] for r in mine_c2.json())
+
+    # Staff approves refund -> GET /bookings/{id} reflects Approved & decided_at
+    rr_id = can_body["refund_request"]["id"]
+    appr = client.patch(f"/api/refund-requests/{rr_id}", headers=hs, json={"action": "approve", "note": "Verified"})
+    assert appr.status_code == 200
+    detail_after = client.get(f"/api/bookings/{bk['id']}", headers=h1).json()
+    assert detail_after["refund_request"]["status"] == "Approved"
+    assert detail_after["refund_request"]["decided_at"] is not None
+
+
+def test_account_change_password_preferences_and_export(client):
+    sess1 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    sess2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    h1 = {"Authorization": f"Bearer {sess1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {sess2['access_token']}"}
+
+    # Preferences GET & PUT
+    prefs0 = client.get("/api/auth/me/preferences", headers=h1)
+    assert prefs0.status_code == 200
+    assert "notify_email" in prefs0.json()
+
+    prefs1 = client.put(
+        "/api/auth/me/preferences",
+        headers=h1,
+        json={
+            "preferred_city": "Bengaluru",
+            "preferred_language": "Hindi",
+            "favourite_genres": ["Sci-Fi", "Thriller"],
+            "notify_email": True,
+            "notify_sms": False,
+            "notify_push": True,
+        },
+    )
+    assert prefs1.status_code == 200
+    assert prefs1.json()["preferred_city"] == "Bengaluru"
+    assert prefs1.json()["favourite_genres"] == ["Sci-Fi", "Thriller"]
+    assert client.get("/api/auth/me/preferences", headers=h1).json()["preferred_language"] == "Hindi"
+
+    # Wrong current password rejected
+    bad_cp = client.post(
+        "/api/auth/change-password",
+        headers=h1,
+        json={"current_password": "WrongPassword1", "new_password": "NewPass@2026"},
+    )
+    assert bad_cp.status_code in (400, 401)
+    assert "error" in bad_cp.json()
+
+    # Valid change password invalidates sess2 while keeping calling session (sess1 grace_jti) alive
+    ok_cp = client.post(
+        "/api/auth/change-password",
+        headers=h1,
+        json={
+            "current_password": "Demo@1234",
+            "new_password": "NewPass@2026",
+            "invalidate_other_sessions": True,
+        },
+    )
+    assert ok_cp.status_code == 200
+    assert client.get("/api/auth/me", headers=h1).status_code == 200
+    assert client.get("/api/auth/me", headers=h2).status_code == 401
+
+    # Login with new password succeeds
+    relogin = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "NewPass@2026"})
+    assert relogin.status_code == 200
+    h_new = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
+
+    # POST /auth/me/export returns JSON dump with preferences and refund_requests
+    exp_post = client.post("/api/auth/me/export", headers=h_new)
+    assert exp_post.status_code == 200
+    exp_data = exp_post.json()
+    assert exp_data["user"]["email"] == "riya.patel@gmail.com"
+    assert exp_data["preferences"]["preferred_city"] == "Bengaluru"
+    assert "refund_requests" in exp_data
+
+    # DELETE /auth/me anonymises & revokes
+    assert client.delete("/api/auth/me", headers=h_new).status_code == 200
+    assert client.get("/api/auth/me", headers=h_new).status_code == 401
+
+
+def test_cors_expose_headers_and_openapi_roles_error_envelope(client, fake_redis):
+    from app.services import seat_lock_service
+
+    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+    admin = client.post("/api/auth/login", json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"}).json()
+    hc = {"Authorization": f"Bearer {cust['access_token']}"}
+    hs = {"Authorization": f"Bearer {staff['access_token']}"}
+
+    # Canonical roles only
+    assert {cust["role"], staff["role"], admin["role"]} == {"Customer", "Support Staff", "Administrator"}
+
+    # CORS preflight + Access-Control-Expose-Headers
+    preflight = client.options(
+        "/api/bookings",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization,Content-Type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    bk_list = client.get("/api/bookings", headers={**hc, "Origin": "http://localhost:5173"})
+    assert bk_list.status_code == 200
+    exposed = bk_list.headers.get("access-control-expose-headers", "")
+    for hdr in ("X-Total-Count", "X-Page", "X-Page-Size"):
+        assert hdr in exposed
+
+    # /api/support-tickets/all legacy alias works for staff and rejects customer
+    assert client.get("/api/support-tickets/all", headers=hs).status_code == 200
+    assert client.get("/api/support-tickets/all", headers=hc).status_code == 403
+
+    # OpenAPI schema accessible and contains new endpoints
+    oa = client.get("/api/openapi.json")
+    assert oa.status_code == 200
+    paths = oa.json()["paths"]
+    for required_path in (
+        "/api/bookings/{booking_id}/mock-pay",
+        "/api/refund-requests/mine",
+        "/api/auth/change-password",
+        "/api/auth/me/preferences",
+        "/api/auth/me/export",
+    ):
+        assert required_path in paths
+
+    # Consistent error envelope across 401, 403, 404, 422, 503
+    e401 = client.get("/api/bookings")
+    e403 = client.get("/api/refund-requests", headers=hc)
+    e404 = client.get("/api/bookings/00000000-0000-0000-0000-000000000000", headers=hc)
+    e422 = client.post("/api/bookings", headers=hc, json={"show_id": "not-a-uuid", "seat_ids": ["bad"], "contact_email": "bad"})
+    for resp, code in ((e401, 401), (e403, 403), (e404, 404), (e422, 422)):
+        assert resp.status_code == code
+        err = resp.json().get("error")
+        assert isinstance(err, dict) and {"code", "message", "details"} <= set(err.keys())
+
+    class _DownRedis:
+        def ping(self):
+            raise ConnectionError("down")
+
+    seat_lock_service.set_redis_client(_DownRedis())
+    try:
+        e503 = client.get("/api/ready")
+        assert e503.status_code == 503
+        err503 = e503.json().get("error")
+        assert isinstance(err503, dict) and err503["code"] == "SERVICE_UNAVAILABLE"
+    finally:
+        seat_lock_service.set_redis_client(fake_redis)
+
+
+
 
 
 

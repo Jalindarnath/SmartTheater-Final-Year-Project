@@ -128,6 +128,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Total-Count", "X-Page", "X-Page-Size", "Retry-After", "X-Request-ID"],
 )
 register_exception_handlers(app)
 
@@ -194,5 +195,15 @@ def readiness_check():
         "ml_model_loaded": ml_ok,
     }
     if not (db_ok and redis_ok and ml_ok):
-        return JSONResponse(status_code=503, content=payload)
+        return JSONResponse(
+            status_code=503,
+            content={
+                **payload,
+                "error": {
+                    "code": "SERVICE_UNAVAILABLE",
+                    "message": "Service dependencies are not ready.",
+                    "details": payload,
+                },
+            },
+        )
     return payload

@@ -35,6 +35,7 @@ from app.schemas import (
     MockPayRequest,
     PaymentOrderResponse,
     PaymentSimulateRequest,
+    RefundSummaryResponse,
 )
 from app.services import email_service, payment_service, seat_lock_service
 from app.utils.pagination import paginate_query
@@ -116,6 +117,31 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         for item in booking.items
     ]
 
+    refund_summary = None
+    refunds_list = getattr(booking, "refund_requests", None) or []
+    if refunds_list:
+        latest_refund = max(refunds_list, key=lambda r: r.created_at or datetime.min.replace(tzinfo=timezone.utc))
+        refund_summary = RefundSummaryResponse(
+            id=latest_refund.id,
+            status=latest_refund.status.value,
+            amount=latest_refund.amount,
+            decided_at=latest_refund.reviewed_at,
+            reason=latest_refund.reason,
+            flagged_for_review=bool(latest_refund.flagged_for_review),
+        )
+
+    cancellation_message = None
+    if booking.status == BookingStatus.cancelled:
+        if refund_summary is not None:
+            if refund_summary.status == RefundStatus.pending.value:
+                cancellation_message = "Booking cancelled. Refund request is pending staff approval."
+            elif refund_summary.status == RefundStatus.approved.value:
+                cancellation_message = "Booking cancelled. Refund request approved."
+            else:
+                cancellation_message = "Booking cancelled. Refund request rejected."
+        else:
+            cancellation_message = "Booking cancelled."
+
     return BookingResponse(
         id=booking.id,
         reference=booking.reference,
@@ -134,6 +160,8 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         show_datetime=show_datetime,
         theater_name=theater_name,
         screen_number=screen_number,
+        refund_request=refund_summary,
+        cancellation_message=cancellation_message,
     )
 
 
@@ -733,7 +761,7 @@ def list_my_bookings(
     q = (
         db.query(Booking)
         .filter(Booking.user_id == current_user.id)
-        .options(joinedload(Booking.items))
+        .options(joinedload(Booking.items), joinedload(Booking.refund_requests))
         .order_by(Booking.created_at.desc())
     )
     if booking_filter == "cancelled":
@@ -773,7 +801,7 @@ def get_booking(
     booking = (
         db.query(Booking)
         .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
-        .options(joinedload(Booking.items))
+        .options(joinedload(Booking.items), joinedload(Booking.refund_requests))
         .first()
     )
     if not booking:
@@ -794,7 +822,11 @@ def cancel_booking(
     booking = (
         db.query(Booking)
         .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
-        .options(joinedload(Booking.items), joinedload(Booking.payment))
+        .options(
+            joinedload(Booking.items),
+            joinedload(Booking.payment),
+            joinedload(Booking.refund_requests),
+        )
         .first()
     )
     if not booking:

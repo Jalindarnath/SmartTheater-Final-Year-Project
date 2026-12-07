@@ -77,6 +77,21 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=8)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8)
+    invalidate_other_sessions: bool = True
+
+
+class UserPreferencesPayload(BaseModel):
+    preferred_city: str = Field("Bengaluru", min_length=1, max_length=80)
+    preferred_language: str = Field("English", min_length=1, max_length=60)
+    favourite_genres: List[str] = Field(default_factory=list)
+    notify_email: bool = True
+    notify_sms: bool = False
+    notify_push: bool = False
+
+
 class StaffCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: EmailStr
@@ -360,6 +375,15 @@ class BookingItemResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RefundSummaryResponse(BaseModel):
+    id: str
+    status: str
+    amount: float
+    decided_at: Optional[datetime] = None
+    reason: Optional[str] = None
+    flagged_for_review: bool = False
+
+
 class BookingResponse(BaseModel):
     id: str
     reference: str
@@ -378,6 +402,8 @@ class BookingResponse(BaseModel):
     show_datetime: Optional[datetime] = None
     theater_name: Optional[str] = None
     screen_number: Optional[int] = None
+    refund_request: Optional[RefundSummaryResponse] = None
+    cancellation_message: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

@@ -19,16 +19,18 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_db
-from app.models.booking import Booking
+from app.models.booking import Booking, RefundRequest
 from app.models.support_ticket import SupportTicket
 from app.models.user import PasswordResetToken, RevokedToken, User, UserRole
 from app.utils.rate_limit import rate_limit_dependency
 from app.schemas import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
     TokenResponse,
     TokenUserPayload,
     UserLoginRequest,
+    UserPreferencesPayload,
     UserProfileUpdateRequest,
     UserRegisterRequest,
     UserResponse,
@@ -49,7 +51,7 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 
 def _build_token_response(user: User) -> TokenResponse:
-    token = create_access_token({"sub": user.id, "role": user.role.value})
+    token = create_access_token({"sub": user.id, "role": user.role.value, "tv": int(user.token_version or 1)})
     return TokenResponse(
         access_token=token,
         user_id=user.id,
@@ -121,6 +123,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
 
     user.failed_login_attempts = 0
     user.locked_until = None
+    user.grace_jti = None
     if needs_rehash(user.hashed_password):
         user.hashed_password = hash_password(payload.password)
     db.commit()
@@ -215,17 +218,68 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     user.hashed_password = hash_password(payload.new_password)
     user.failed_login_attempts = 0
     user.locked_until = None
+    user.grace_jti = None
+    user.token_version = int(user.token_version or 1) + 1
+    user.grace_jti = None
     reset_rec.used_at = now
     db.commit()
     return {"message": "Password reset successfully."}
 
 
-@router.get("/me/export")
-def export_my_data(
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Export authenticated customer's personal data, bookings, and support tickets (GDPR right of access)."""
+    """Change authenticated user's password (bcrypt cost 12) and optionally invalidate other active sessions."""
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    current_user.hashed_password = hash_password(payload.new_password)
+    if payload.invalidate_other_sessions:
+        tok_payload = decode_access_token(credentials.credentials) if credentials else None
+        current_jti = tok_payload.get("jti") if tok_payload else None
+        current_user.token_version = int(current_user.token_version or 1) + 1
+        current_user.grace_jti = current_jti
+
+    db.commit()
+    db.refresh(current_user)
+    new_token = create_access_token({
+        "sub": current_user.id,
+        "role": current_user.role.value,
+        "tv": int(current_user.token_version or 1),
+    })
+    return {
+        "message": "Password changed successfully.",
+        "other_sessions_invalidated": payload.invalidate_other_sessions,
+        "access_token": new_token,
+        "token_type": "bearer",
+    }
+
+
+@router.get("/me/preferences", response_model=UserPreferencesPayload)
+def get_my_preferences(current_user: User = Depends(get_current_user)):
+    """Return authenticated user's cinema & notification preferences."""
+    saved = current_user.preferences or {}
+    return UserPreferencesPayload(**saved)
+
+
+@router.put("/me/preferences", response_model=UserPreferencesPayload)
+def update_my_preferences(
+    payload: UserPreferencesPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Persist authenticated user's cinema & notification preferences."""
+    current_user.preferences = payload.model_dump()
+    db.commit()
+    db.refresh(current_user)
+    return UserPreferencesPayload(**(current_user.preferences or {}))
+
+
+def _build_customer_export(current_user: User, db: Session) -> dict:
     bookings = (
         db.query(Booking)
         .filter(Booking.user_id == current_user.id)
@@ -238,6 +292,14 @@ def export_my_data(
         .order_by(SupportTicket.created_at.desc())
         .all()
     )
+    refunds = (
+        db.query(RefundRequest)
+        .join(Booking, Booking.id == RefundRequest.booking_id)
+        .filter(Booking.user_id == current_user.id)
+        .order_by(RefundRequest.created_at.desc())
+        .all()
+    )
+    prefs = current_user.preferences or UserPreferencesPayload().model_dump()
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "user": {
@@ -246,8 +308,10 @@ def export_my_data(
             "email": current_user.email,
             "mobile": current_user.mobile,
             "role": current_user.role.value,
+            "preferences": prefs,
             "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
         },
+        "preferences": prefs,
         "bookings": [
             {
                 "id": b.id,
@@ -259,6 +323,18 @@ def export_my_data(
                 "created_at": b.created_at.isoformat() if b.created_at else None,
             }
             for b in bookings
+        ],
+        "refund_requests": [
+            {
+                "id": r.id,
+                "booking_id": r.booking_id,
+                "amount": r.amount,
+                "status": r.status.value,
+                "reason": r.reason,
+                "decided_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in refunds
         ],
         "support_tickets": [
             {
@@ -274,6 +350,24 @@ def export_my_data(
             for t in tickets
         ],
     }
+
+
+@router.get("/me/export")
+def export_my_data_get(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export authenticated customer's personal data, bookings, and support tickets (GET)."""
+    return _build_customer_export(current_user, db)
+
+
+@router.post("/me/export")
+def export_my_data_post(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export authenticated customer's personal data, bookings, and support tickets (POST)."""
+    return _build_customer_export(current_user, db)
 
 
 @router.delete("/me")
@@ -292,6 +386,7 @@ def delete_my_account(
     current_user.full_name = "Deleted User"
     current_user.email = f"deleted-{uid}@anonymized.local"
     current_user.mobile = None
+    current_user.preferences = None
     current_user.is_active = False
 
     # Clear raw PII from user's bookings contact fields & support tickets

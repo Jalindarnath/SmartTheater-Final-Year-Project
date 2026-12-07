@@ -44,6 +44,14 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
 
+    token_ver = int(payload.get("tv", 1))
+    current_ver = int(getattr(user, "token_version", 1) or 1)
+    if token_ver < current_ver and (not jti or jti != getattr(user, "grace_jti", None)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session invalidated after password change. Please sign in again.",
+        )
+
     return user
 
 

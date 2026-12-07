@@ -6,7 +6,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import require_staff
+from app.api.dependencies import get_current_user, require_staff
 from app.db.session import get_db
 from app.models.booking import Booking, PaymentStatus, RefundRequest, RefundStatus
 from app.models.user import User
@@ -28,6 +28,27 @@ def list_refund_requests(
 ):
     """Support Staff / Administrator: list refund requests with optional status filter."""
     q = db.query(RefundRequest).order_by(RefundRequest.created_at.desc())
+    if status_filter:
+        q = q.filter(RefundRequest.status == status_filter)
+    return paginate_query(q, page=page, page_size=page_size, response=response)
+
+
+@router.get("/mine", response_model=List[RefundRequestResponse])
+def list_my_refund_requests(
+    response: Response,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Customer: list refund requests belonging to the authenticated user's bookings."""
+    q = (
+        db.query(RefundRequest)
+        .join(Booking, Booking.id == RefundRequest.booking_id)
+        .filter(Booking.user_id == current_user.id)
+        .order_by(RefundRequest.created_at.desc())
+    )
     if status_filter:
         q = q.filter(RefundRequest.status == status_filter)
     return paginate_query(q, page=page, page_size=page_size, response=response)
