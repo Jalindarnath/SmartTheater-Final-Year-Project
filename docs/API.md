@@ -18,8 +18,10 @@ Response Header: `X-Request-ID` on every response; `X-Total-Count`, `X-Page`, `X
 - `POST /api/auth/logout` — Revokes the active JWT (`jti` persisted in `revoked_tokens`).
 - `GET /api/auth/me` — Returns authenticated user profile.
 - `PATCH /api/auth/me` — Updates `full_name` and `mobile`.
-- `GET /api/auth/me/export` — Exports customer profile, own bookings, and own support tickets (GDPR right of access).
-- `DELETE /api/auth/me` — Anonymizes customer PII across `users`, `bookings`, and `support_tickets`, clears encrypted `raw_text`, deactivates account, and revokes token.
+- `POST /api/auth/change-password` — Verifies `current_password`, hashes `new_password` (`bcrypt` cost 12), optionally invalidates other active sessions via `token_version` (`invalidate_other_sessions`, default `true`, while keeping the calling token via `grace_jti`), and returns a fresh JWT.
+- `GET /api/auth/me/preferences` & `PUT /api/auth/me/preferences` — Read and persist customer preferences (`preferred_city`, `preferred_language`, `favourite_genres`, `notify_email`, `notify_sms`, `notify_push`).
+- `GET /api/auth/me/export` & `POST /api/auth/me/export` — Exports customer profile, preferences, bookings, refund requests, and support tickets (GDPR right of access).
+- `DELETE /api/auth/me` — Anonymizes customer PII and preferences across `users`, `bookings`, and `support_tickets`, clears encrypted `raw_text`, deactivates account, and revokes token.
 - `POST /api/auth/forgot-password` — Rate-limited; issues single-use 30-min reset token (console in dev, SMTP in prod).
 - `POST /api/auth/reset-password` — Validates token and resets password.
 
@@ -31,7 +33,7 @@ Response Header: `X-Request-ID` on every response; `X-Total-Count`, `X-Page`, `X
 ## 4. Movies & Semantic Search (`Movies & Shows`)
 - `GET /api/movies` — Filters: `date`, `language`, `genre`, `screen`, `q` (or `search`); paginated (`page`, `page_size`).
 - `GET /api/movies/{movie_id}` — Movie detail.
-- `GET /api/movies/{movie_id}/shows` — Upcoming shows (`show_datetime > now`) with pricing & available seat count.
+- `GET /api/movies/{movie_id}/shows` — Upcoming shows (`show_datetime > now`) with pricing & available seat count; accepts optional `date` query parameter (`show_date` kept as deprecated alias).
 - `GET /api/movies/search/semantic?q=&limit=` — Masks PII in `q`, embeds with local `all-MiniLM-L6-v2` (pluggable), searches `movie_embeddings` via cosine distance; returns `503` if embedder/pgvector is unavailable while `GET /api/movies` stays operational.
 
 ## 5. Shows & Redis Seat Locking (`Shows & Seats`)
@@ -41,13 +43,15 @@ Response Header: `X-Request-ID` on every response; `X-Total-Count`, `X-Page`, `X
 
 ## 6. Bookings, Payments & Refunds (`Bookings`, `Payments`, `Refunds`)
 - `POST /api/bookings` — Validates UUID `show_id` & `seat_ids`, verifies caller owns live Redis locks for every seat, computes server-side fees/GST/discount code, creates `Pending` booking.
-- `POST /api/bookings/{booking_id}/payment-order` — Rate-limited; creates Razorpay order (or identical mock order when `MOCK_PAYMENTS=true`) and transitions seats to `Booking_Pending`.
+- `POST /api/bookings/{booking_id}/payment-order` — Rate-limited; creates Razorpay order (or mock order when `MOCK_PAYMENTS=true`), returns `payment_mode` (`"mock"` | `"razorpay"`) and `key_id` (`null` in mock mode), and transitions seats to `Booking_Pending`.
+- `POST /api/bookings/{booking_id}/mock-pay` — Dev/test mock payment endpoint (`{"outcome": "success"|"failure"}`) running the same confirmation/failure path as Razorpay verification; returns `404` when `MOCK_PAYMENTS=false` or `ENV=production`.
 - `POST /api/payments/verify` — Rate-limited; HMAC-SHA256 verification; atomically marks booking `Confirmed` & seats `Booked`, releases locks; handles late payments after lock expiry via automatic `RefundRequest` flagging if seats were taken.
 - `POST /api/payments/webhook` — Idempotent Razorpay webhook (`X-Razorpay-Signature`) handling `payment.captured` and `payment.failed`.
-- `GET /api/bookings?filter=upcoming|past|cancelled` — Customer's own bookings (paginated).
-- `GET /api/bookings/{booking_id}` — Booking detail (own booking or Staff/Admin).
+- `GET /api/bookings?filter=upcoming|past|cancelled` — Customer's own bookings (paginated), each including nested `refund_request` (`id`, `status`, `amount`, `decided_at`, `reason`, `flagged_for_review`) and `cancellation_message` when applicable.
+- `GET /api/bookings/{booking_id}` — Booking detail (own booking or Staff/Admin), including `refund_request` & `cancellation_message`.
 - `GET /api/bookings/{booking_id}/ticket` — E-ticket reference + QR SVG (`Confirmed` bookings only).
-- `POST /api/bookings/{booking_id}/cancel` — Enforces 2-hour show cutoff, releases seats to `Available`, marks booking `Cancelled`, creates `Pending` `RefundRequest`.
+- `POST /api/bookings/{booking_id}/cancel` — Enforces 2-hour show cutoff, releases seats to `Available`, marks booking `Cancelled`, creates `Pending` `RefundRequest`, and returns `cancellation_message` stating refund is pending staff approval.
+- `GET /api/refund-requests/mine` (`Customer`) — Paginated refund requests belonging to the authenticated customer's bookings.
 - `GET /api/refund-requests` (`Support Staff`/`Administrator`) — Paginated refund queue.
 - `PATCH /api/refund-requests/{refund_id}` (`Support Staff`/`Administrator`) — `approve` (triggers Razorpay/mock refund) or `reject`.
 
@@ -56,7 +60,7 @@ Response Header: `X-Request-ID` on every response; `X-Total-Count`, `X-Page`, `X
 - `POST /api/support-tickets/preprocess` — Returns PII-masked text, cleaned output, and 9-step trace.
 - `GET /api/support-tickets` — Own tickets with activity history (paginated).
 - `GET /api/support-tickets/{ticket_id}` — Full ticket detail + `transitions` + `activities`.
-- `GET /api/support-tickets/staff/all` (`Support Staff`/`Administrator`) — Queue sorted `P1-CRITICAL` first then shortest SLA remaining.
+- `GET /api/support-tickets/staff/all` (legacy hidden alias: `GET /api/support-tickets/all`) (`Support Staff`/`Administrator`) — Queue sorted `P1-CRITICAL` first then shortest SLA remaining.
 - `GET /api/support-tickets/staff/notifications` (`Support Staff`/`Administrator`) — Safety escalation & SLA breach alerts.
 - `PATCH /api/support-tickets/{ticket_id}/take`, `/acknowledge`, `/resolve`, `/close`, `/reopen`, `/assign-category`, `/correct-category` (and backward-compatible `PATCH /api/support-tickets/{ticket_id}`) — Strict state machine (`409 INVALID_STATE_TRANSITION` on invalid edges) + append-only `FeedbackLog`.
 - `WS /api/ws/staff/tickets?token=<jwt>` — Live `Support Staff`/`Administrator` WebSocket notifications. Emits JSON frames:

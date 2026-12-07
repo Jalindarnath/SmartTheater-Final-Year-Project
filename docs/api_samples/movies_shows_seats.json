@@ -1,0 +1,118 @@
+{
+  "movies_count": 4,
+  "sample_movie": {
+    "id": "0ef6cb2a-a326-4d93-8eb7-f8ef1146cb1d",
+    "title": "Midnight in Kyoto",
+    "description": "A quiet drama about two strangers who meet during a power outage in Kyoto and discover unexpected connections across different lives.",
+    "genre": "Drama, Romance",
+    "language": "Japanese",
+    "duration_minutes": 98,
+    "rating": 8.4,
+    "rating_count": 950,
+    "certification": "U/A 13+",
+    "director": "Hana Mori",
+    "cast": "Yuki Tanaka, Kenji Ito",
+    "format": "2D",
+    "poster_url": "/images/midnight_kyoto.jpg",
+    "trailer_url": null,
+    "is_active": true,
+    "critics_choice": false
+  },
+  "shows_sample": [
+    {
+      "id": "d4ffcc1d-394b-4757-931a-37a107d246f8",
+      "movie_id": "0ef6cb2a-a326-4d93-8eb7-f8ef1146cb1d",
+      "screen_id": "314b37e3-1cba-43b5-9a00-e07115898661",
+      "show_datetime": "2026-12-08T01:45:00+05:30",
+      "standard_price": 190.0,
+      "premium_price": 290.0,
+      "convenience_fee": 40.0,
+      "gst_rate": 0.18,
+      "cancellation_cutoff_hours": 2,
+      "language": "Japanese",
+      "screen": {
+        "id": "314b37e3-1cba-43b5-9a00-e07115898661",
+        "screen_number": 2,
+        "screen_format": "2D",
+        "total_rows": 8,
+        "total_cols": 10,
+        "theater": {
+          "id": "e5f1497a-255c-445f-9412-8186c30d2dce",
+          "name": "PVR \u00b7 Phoenix Marketcity",
+          "location": "Mahadevapura, Bengaluru",
+          "distance_km": 5.8
+        }
+      },
+      "available_seats": 80
+    },
+    {
+      "id": "83f937f8-d7af-4d24-adaa-1742b9b2a875",
+      "movie_id": "0ef6cb2a-a326-4d93-8eb7-f8ef1146cb1d",
+      "screen_id": "314b37e3-1cba-43b5-9a00-e07115898661",
+      "show_datetime": "2026-12-08T19:45:00+05:30",
+      "standard_price": 190.0,
+      "premium_price": 290.0,
+      "convenience_fee": 40.0,
+      "gst_rate": 0.18,
+      "cancellation_cutoff_hours": 2,
+      "language": "Japanese",
+      "screen": {
+        "id": "314b37e3-1cba-43b5-9a00-e07115898661",
+        "screen_number": 2,
+        "screen_format": "2D",
+        "total_rows": 8,
+        "total_cols": 10,
+        "theater": {
+          "id": "e5f1497a-255c-445f-9412-8186c30d2dce",
+          "name": "PVR \u00b7 Phoenix Marketcity",
+          "location": "Mahadevapura, Bengaluru",
+          "distance_km": 5.8
+        }
+      },
+      "available_seats": 80
+    }
+  ],
+  "seats_count": 80,
+  "sample_seats": [
+    {
+      "id": "5d39fd3c-c4c9-4fc0-a520-a67ecfed1b8d",
+      "seat_label": "A1",
+      "row_label": "A",
+      "col_number": 1,
+      "seat_type": "standard",
+      "is_accessible": true,
+      "status": "Available",
+      "price": 190.0
+    },
+    {
+      "id": "266ace55-1d29-4741-a545-ba9df6b369ac",
+      "seat_label": "A2",
+      "row_label": "A",
+      "col_number": 2,
+      "seat_type": "standard",
+      "is_accessible": false,
+      "status": "Available",
+      "price": 190.0
+    },
+    {
+      "id": "5a7eba14-6831-4736-8ad4-414b47bd4e3d",
+      "seat_label": "A3",
+      "row_label": "A",
+      "col_number": 3,
+      "seat_type": "standard",
+      "is_accessible": false,
+      "status": "Available",
+      "price": 190.0
+    },
+    {
+      "id": "e9edcc3d-bddf-4d66-8419-4d5518b61378",
+      "seat_label": "A4",
+      "row_label": "A",
+      "col_number": 4,
+      "seat_type": "standard",
+      "is_accessible": false,
+      "status": "Available",
+      "price": 190.0
+    }
+  ]
+}

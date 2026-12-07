@@ -99,11 +99,13 @@ This document records backend API contract additions and fixes for the frontend 
 - `SupportTicket.raw_text` is encrypted at rest using Fernet (`TICKET_ENCRYPTION_KEY`) and automatically purged after `RAW_TEXT_RETENTION_DAYS` (default `90`).
 - Added GDPR customer privacy endpoints: `GET /api/auth/me/export` and `DELETE /api/auth/me` (anonymizes PII & revokes active token).
 
-## Post-Gap-Analysis Fixes (Payments, Shows Query, Refunds, Privacy & CORS)
+## Post-Gap-Analysis Fixes (PostgreSQL Locking, WebSockets, Payments, Refunds, Privacy & CORS)
+- **PostgreSQL Locking Fix (`POST /api/bookings`, `/payments/verify`):** Removed `joinedload` from `.with_for_update()` seat queries (`with_for_update(of=ShowSeat)`) so concurrent bookings on PostgreSQL never raise `500` on outer-join row locks.
+- **Staff WebSocket (`WS /api/ws/staff/tickets`):** Bundled `uvicorn[standard]` (`websockets`) in `requirements.txt` and documented live push JSON frames in `docs/API.md`. **Note:** `vite.config.js` dev proxy needs `ws: true` on `/api` to forward WebSocket upgrades cleanly.
 - **Payment Mode & Mock Pay:** `MOCK_PAYMENTS=true` always forces mock mode regardless of Razorpay keys in env. `POST /api/bookings/{id}/payment-order` returns `payment_mode` (`"mock"` | `"razorpay"`) and omits `key_id` (`null`) in mock mode. Added `POST /api/bookings/{id}/mock-pay` (`{"outcome": "success"|"failure"}`), returning `404` when `MOCK_PAYMENTS=false` or `ENV=production`.
 - **Shows Date Filter:** `GET /api/movies/{id}/shows` now accepts `date` (matching `GET /api/movies`) and keeps `show_date` as a deprecated alias.
-- Added `GET /api/ready` readiness probe (`200` when DB, Redis, and SVM classifier are all ready; `503` otherwise).
-- Added sliding/fixed-window rate limiting (`429 RATE_LIMITED` with `Retry-After`) on `POST /api/auth/login`, `POST /api/auth/forgot-password`, `POST /api/support-tickets`, `POST /api/shows/{id}/seat-locks` (+ `/seats/lock`), `POST /api/bookings/{id}/payment-order`, and `POST /api/payments/verify`.
-- `SupportTicket.raw_text` is encrypted at rest using Fernet (`TICKET_ENCRYPTION_KEY`) and automatically purged after `RAW_TEXT_RETENTION_DAYS` (default `90`).
-- Added GDPR customer privacy endpoints: `GET /api/auth/me/export` and `DELETE /api/auth/me` (anonymizes PII & revokes active token).
+- **Customer Refund Visibility:** `BookingResponse` (`GET /api/bookings`, `GET /api/bookings/{id}`, `POST /api/bookings/{id}/cancel`) now includes `refund_request` (`id`, `status`, `amount`, `decided_at`, `reason`, `flagged_for_review`) and `cancellation_message` (`"Booking cancelled. Refund request is pending staff approval."` for paid cancellations). Added `GET /api/refund-requests/mine` for customers.
+- **Account Management & Preferences:** Added `POST /api/auth/change-password` (verifies `current_password`, `bcrypt` cost 12, invalidates other sessions via `token_version` while keeping active caller via `grace_jti`), `GET`/`PUT /api/auth/me/preferences` (`preferred_city`, `preferred_language`, `favourite_genres`, `notify_email`, `notify_sms`, `notify_push`), and `POST /api/auth/me/export` alongside `GET /api/auth/me/export` (now including `preferences` and `refund_requests`).
+- **Support Tickets Legacy Alias:** Added hidden `GET /api/support-tickets/all` compatibility alias forwarding to `/api/support-tickets/staff/all` so legacy `frontend/src/services/api.js` calls no longer hit `404`.
+- **CORS & Error Envelope Consistency:** Exposed `X-Total-Count`, `X-Page`, `X-Page-Size`, `Retry-After`, and `X-Request-ID` in `CORSMiddleware`, and ensured `/api/ready` `503` responses also include the uniform `{"error": {"code", "message", "details"}}` envelope.
 

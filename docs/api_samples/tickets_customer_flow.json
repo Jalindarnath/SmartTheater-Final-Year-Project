@@ -1,0 +1,304 @@
+{
+  "created_with_debug": {
+    "id": "06827911-915e-4dce-a9e4-97edc7b2cd9e",
+    "reference": "ST-1054",
+    "subject": "Live probe promo issue",
+    "description": "Promo code WELCOME20 failed on checkout for my booking!",
+    "masked_text": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "booking_id": null,
+    "related_booking_ref": null,
+    "customer_name": "Arjun Shah",
+    "customer_email": "arjun.shah@gmail.com",
+    "category": "Discounts",
+    "confidence": 0.9419,
+    "confirmed_category": null,
+    "summary": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "sentiment": "Negative",
+    "entities": {
+      "references": [],
+      "amounts": [],
+      "channels": []
+    },
+    "model_version": "svm-platt-20261206034028",
+    "priority": "P4-LOW",
+    "sla_due_at": "2026-12-08T08:56:19.568442+05:30",
+    "sla_breached": false,
+    "assigned_department": "Customer Experience",
+    "escalation_reason": null,
+    "safety_critical": false,
+    "needs_staff_confirmation": false,
+    "ai_enrichment_unavailable": true,
+    "assigned_staff_id": null,
+    "assigned_staff_name": null,
+    "is_ai_reviewed": false,
+    "status": "Auto_Routed",
+    "staff_response": null,
+    "resolved_at": null,
+    "created_at": "2026-12-07T08:56:19.573692+05:30",
+    "updated_at": "2026-12-07T08:56:19.573693+05:30",
+    "transitions": [
+      {
+        "id": "08d0ebb7-dbe1-459a-88ae-c256b67ef0dc",
+        "from_status": null,
+        "to_status": "Submitted",
+        "actor": "Arjun Shah",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Ticket submitted"
+      },
+      {
+        "id": "9070126e-ecda-447b-b2ae-dde17faa3aeb",
+        "from_status": "Submitted",
+        "to_status": "PII_Sanitized",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "PII masked prior to AI processing"
+      },
+      {
+        "id": "ebe0228c-e2a0-4560-b665-d8e0685d3784",
+        "from_status": "PII_Sanitized",
+        "to_status": "Classified",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Classified as Discounts (0.9419)"
+      },
+      {
+        "id": "ccb247e9-1302-4749-af05-c20837ade903",
+        "from_status": "Classified",
+        "to_status": "Auto_Routed",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "confidence_auto_routed:0.9419>=0.75; base_priority:P4-LOW:sla_1440m; department_route:Discounts->Customer Experience"
+      }
+    ],
+    "activities": [
+      {
+        "id": "6c8be152-6a06-427d-a4c1-ccd2b81afa91",
+        "action": "created",
+        "actor_name": "Arjun Shah",
+        "old_value": null,
+        "new_value": "Auto_Routed",
+        "note": "Triaged as Discounts (94.19%) -> Customer Experience [P4-LOW]",
+        "created_at": "2026-12-07T08:56:19.578049+05:30"
+      }
+    ],
+    "debug_trace": {
+      "masked_text": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+      "preprocessed_text": "live probe promo issue promo code welcome20 failed checkout booking",
+      "preprocessing_steps": [
+        {
+          "step": 1,
+          "name": "join_subject_description",
+          "input": "subject='Live probe promo issue', description='Promo code WELCOME20 failed on checkout for my booking!'",
+          "output": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!"
+        },
+        {
+          "step": 2,
+          "name": "unicode_nfkc_strip_html_whitespace",
+          "input": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!",
+          "output": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!"
+        },
+        {
+          "step": 3,
+          "name": "pii_masking",
+          "input": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!",
+          "output": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!"
+        },
+        {
+          "step": 4,
+          "name": "entity_normalization",
+          "input": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!",
+          "output": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!"
+        },
+        {
+          "step": 5,
+          "name": "lowercase_with_protected_placeholders",
+          "input": "Live probe promo issue. Promo code WELCOME20 failed on checkout for my booking!",
+          "output": "live probe promo issue. promo code welcome20 failed on checkout for my booking!"
+        },
+        {
+          "step": 6,
+          "name": "noise_squeeze_abbrev_strip_emoji_punct",
+          "input": "live probe promo issue. promo code welcome20 failed on checkout for my booking!",
+          "output": "live probe promo issue promo code welcome20 failed on checkout for my booking"
+        },
+        {
+          "step": 7,
+          "name": "tokenize",
+          "input": "live probe promo issue promo code welcome20 failed on checkout for my booking",
+          "output": "live | probe | promo | issue | promo | code | welcome20 | failed | on | checkout | for | my | booking"
+        },
+        {
+          "step": 8,
+          "name": "stopword_removal_keep_negations",
+          "input": "live | probe | promo | issue | promo | code | welcome20 | failed | on | checkout | for | my | booking",
+          "output": "live | probe | promo | issue | promo | code | welcome20 | failed | checkout | booking"
+        },
+        {
+          "step": 9,
+          "name": "tfidf_ready_text",
+          "input": "live | probe | promo | issue | promo | code | welcome20 | failed | checkout | booking",
+          "output": "live probe promo issue promo code welcome20 failed checkout booking"
+        }
+      ],
+      "all_scores": {
+        "Booking": 0.039,
+        "Discounts": 0.9419,
+        "Payment": 0.0116,
+        "Refund": 0.0023,
+        "Seating": 0.0025,
+        "Technical Issues": 0.0027
+      },
+      "matched_rules": [
+        "confidence_auto_routed:0.9419>=0.75",
+        "base_priority:P4-LOW:sla_1440m",
+        "department_route:Discounts->Customer Experience"
+      ]
+    }
+  },
+  "created_safety_escalated": {
+    "id": "8a796ace-f1e3-4b72-8d20-2b449076773f",
+    "reference": "ST-1055",
+    "subject": "Live probe sparks alert",
+    "description": "Help! Sparks coming out of electrical socket near Screen 2 exit!",
+    "masked_text": "Live probe sparks alert\nHelp! Sparks coming out of electrical socket near Screen 2 exit!",
+    "booking_id": null,
+    "related_booking_ref": null,
+    "customer_name": "Arjun Shah",
+    "customer_email": "arjun.shah@gmail.com",
+    "category": "Technical Issues",
+    "confidence": 0.5243,
+    "confirmed_category": null,
+    "summary": "Live probe sparks alert\nHelp!",
+    "sentiment": "Neutral",
+    "entities": {
+      "references": [],
+      "amounts": [],
+      "channels": []
+    },
+    "model_version": "svm-platt-20261206034028",
+    "priority": "P1-CRITICAL",
+    "sla_due_at": "2026-12-07T09:01:19.588425+05:30",
+    "sla_breached": false,
+    "assigned_department": "Theater Operations",
+    "escalation_reason": "Safety-critical incident detected; escalated to Theater Operations duty queue.",
+    "safety_critical": true,
+    "needs_staff_confirmation": false,
+    "ai_enrichment_unavailable": true,
+    "assigned_staff_id": null,
+    "assigned_staff_name": null,
+    "is_ai_reviewed": false,
+    "status": "Escalated",
+    "staff_response": null,
+    "resolved_at": null,
+    "created_at": "2026-12-07T08:56:19.592102+05:30",
+    "updated_at": "2026-12-07T08:56:19.592103+05:30",
+    "transitions": [
+      {
+        "id": "f7fcecd0-475f-4eba-a23a-d0bb1f680233",
+        "from_status": null,
+        "to_status": "Submitted",
+        "actor": "Arjun Shah",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "Ticket submitted"
+      },
+      {
+        "id": "da4b7c81-d81a-46f2-a1dc-e324e6241407",
+        "from_status": "Submitted",
+        "to_status": "PII_Sanitized",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "PII masked prior to AI processing"
+      },
+      {
+        "id": "7cc285ef-4ae0-4d33-af5f-d5cf9d83db7d",
+        "from_status": "PII_Sanitized",
+        "to_status": "Classified",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "Classified as Technical Issues (0.5243)"
+      },
+      {
+        "id": "b2695a8d-ffe7-4523-a6d1-e4dab3912002",
+        "from_status": "Classified",
+        "to_status": "Escalated",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "safety_match:\\bsparks?\\s+(?:were\\s+|are\\s+)?(?:coming|from|near|out)\\b"
+      }
+    ],
+    "activities": [
+      {
+        "id": "d6cc9f14-90e8-4a5e-8893-9371753dd9f9",
+        "action": "created",
+        "actor_name": "Arjun Shah",
+        "old_value": null,
+        "new_value": "Escalated",
+        "note": "Triaged as Technical Issues (52.43%) -> Theater Operations [P1-CRITICAL]",
+        "created_at": "2026-12-07T08:56:19.597245+05:30"
+      }
+    ],
+    "debug_trace": null
+  },
+  "my_tickets_top2": [
+    {
+      "id": "8a796ace-f1e3-4b72-8d20-2b449076773f",
+      "reference": "ST-1055",
+      "subject": "Live probe sparks alert",
+      "category": "Technical Issues",
+      "confirmed_category": null,
+      "priority": "P1-CRITICAL",
+      "sla_due_at": "2026-12-07T09:01:19.588425+05:30",
+      "sla_breached": false,
+      "assigned_department": "Theater Operations",
+      "status": "Escalated",
+      "safety_critical": true,
+      "needs_staff_confirmation": false,
+      "sentiment": "Neutral",
+      "confidence": 0.5243,
+      "customer_name": "Arjun Shah",
+      "created_at": "2026-12-07T08:56:19.592102+05:30",
+      "updated_at": "2026-12-07T08:56:19.592103+05:30",
+      "activities": [
+        {
+          "id": "d6cc9f14-90e8-4a5e-8893-9371753dd9f9",
+          "action": "created",
+          "actor_name": "Arjun Shah",
+          "old_value": null,
+          "new_value": "Escalated",
+          "note": "Triaged as Technical Issues (52.43%) -> Theater Operations [P1-CRITICAL]",
+          "created_at": "2026-12-07T08:56:19.597245+05:30"
+        }
+      ]
+    },
+    {
+      "id": "06827911-915e-4dce-a9e4-97edc7b2cd9e",
+      "reference": "ST-1054",
+      "subject": "Live probe promo issue",
+      "category": "Discounts",
+      "confirmed_category": null,
+      "priority": "P4-LOW",
+      "sla_due_at": "2026-12-08T08:56:19.568442+05:30",
+      "sla_breached": false,
+      "assigned_department": "Customer Experience",
+      "status": "Auto_Routed",
+      "safety_critical": false,
+      "needs_staff_confirmation": false,
+      "sentiment": "Negative",
+      "confidence": 0.9419,
+      "customer_name": "Arjun Shah",
+      "created_at": "2026-12-07T08:56:19.573692+05:30",
+      "updated_at": "2026-12-07T08:56:19.573693+05:30",
+      "activities": [
+        {
+          "id": "6c8be152-6a06-427d-a4c1-ccd2b81afa91",
+          "action": "created",
+          "actor_name": "Arjun Shah",
+          "old_value": null,
+          "new_value": "Auto_Routed",
+          "note": "Triaged as Discounts (94.19%) -> Customer Experience [P4-LOW]",
+          "created_at": "2026-12-07T08:56:19.578049+05:30"
+        }
+      ]
+    }
+  ]
+}

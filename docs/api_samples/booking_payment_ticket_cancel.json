@@ -1,0 +1,166 @@
+{
+  "seat_lock": {
+    "show_id": "83f937f8-d7af-4d24-adaa-1742b9b2a875",
+    "seat_ids": [
+      "5d39fd3c-c4c9-4fc0-a520-a67ecfed1b8d"
+    ],
+    "seat_labels": [
+      "A1"
+    ],
+    "ttl_seconds": 600,
+    "expires_at": "2026-12-07T03:36:19.430668Z",
+    "status": "Locked_Temporary"
+  },
+  "create_booking": {
+    "id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "reference": "ST-071226-7389",
+    "status": "Pending",
+    "ticket_amount": 190.0,
+    "convenience_fee": 40.0,
+    "gst_amount": 7.2,
+    "discount_amount": 0.0,
+    "total_amount": 237.2,
+    "contact_email": "arjun.shah@gmail.com",
+    "contact_mobile": "+919876543210",
+    "payment_method": "upi",
+    "created_at": "2026-12-07T08:56:19.447495+05:30",
+    "items": [
+      {
+        "id": "63b9c183-e50c-4fad-9a33-66625dfb28ec",
+        "show_id": "83f937f8-d7af-4d24-adaa-1742b9b2a875",
+        "seat_id": "5d39fd3c-c4c9-4fc0-a520-a67ecfed1b8d",
+        "seat_label": "A1",
+        "seat_type": "standard",
+        "price": 190.0
+      }
+    ],
+    "movie_title": "Midnight in Kyoto",
+    "show_datetime": "2026-12-08T19:45:00+05:30",
+    "theater_name": "PVR \u00b7 Phoenix Marketcity",
+    "screen_number": 2,
+    "refund_request": null,
+    "cancellation_message": null
+  },
+  "payment_order": {
+    "booking_id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "razorpay_order_id": "order_mock_bd5b4a8274ca",
+    "amount": 237.2,
+    "amount_paise": 23720,
+    "currency": "INR",
+    "payment_mode": "mock",
+    "key_id": null,
+    "is_mock": true
+  },
+  "mock_pay": {
+    "booking_id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "reference": "ST-071226-7389",
+    "status": "Confirmed",
+    "signature_verified": true,
+    "already_processed": false,
+    "flagged_for_refund_review": false,
+    "payment_mode": "mock"
+  },
+  "eticket": {
+    "booking_id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "reference": "ST-071226-7389",
+    "status": "Confirmed",
+    "movie_title": "Midnight in Kyoto",
+    "theater_name": "PVR \u00b7 Phoenix Marketcity",
+    "screen_number": 2,
+    "show_datetime": "2026-12-08T19:45:00+05:30",
+    "seats": [
+      "A1"
+    ],
+    "total_amount": 237.2,
+    "qr_payload": "SMARTTHEATER|ST-071226-7389|7887ad75-f959-44ce-856b-8f2c8163d41b|A1",
+    "qr_svg": "<svg ...redacted for size.../>"
+  },
+  "cancel": {
+    "id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "reference": "ST-071226-7389",
+    "status": "Cancelled",
+    "ticket_amount": 190.0,
+    "convenience_fee": 40.0,
+    "gst_amount": 7.2,
+    "discount_amount": 0.0,
+    "total_amount": 237.2,
+    "contact_email": "arjun.shah@gmail.com",
+    "contact_mobile": "+919876543210",
+    "payment_method": "upi",
+    "created_at": "2026-12-07T08:56:19.447495+05:30",
+    "items": [
+      {
+        "id": "63b9c183-e50c-4fad-9a33-66625dfb28ec",
+        "show_id": "83f937f8-d7af-4d24-adaa-1742b9b2a875",
+        "seat_id": "5d39fd3c-c4c9-4fc0-a520-a67ecfed1b8d",
+        "seat_label": "A1",
+        "seat_type": "standard",
+        "price": 190.0
+      }
+    ],
+    "movie_title": "Midnight in Kyoto",
+    "show_datetime": "2026-12-08T19:45:00+05:30",
+    "theater_name": "PVR \u00b7 Phoenix Marketcity",
+    "screen_number": 2,
+    "refund_request": {
+      "id": "a474b6fc-0913-4fc7-8411-9716239e6a06",
+      "status": "Pending",
+      "amount": 190.0,
+      "decided_at": null,
+      "reason": "Customer cancellation",
+      "flagged_for_review": false
+    },
+    "cancellation_message": "Booking cancelled. Refund request is pending staff approval."
+  },
+  "booking_detail_after_cancel": {
+    "id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+    "reference": "ST-071226-7389",
+    "status": "Cancelled",
+    "ticket_amount": 190.0,
+    "convenience_fee": 40.0,
+    "gst_amount": 7.2,
+    "discount_amount": 0.0,
+    "total_amount": 237.2,
+    "contact_email": "arjun.shah@gmail.com",
+    "contact_mobile": "+919876543210",
+    "payment_method": "upi",
+    "created_at": "2026-12-07T08:56:19.447495+05:30",
+    "items": [
+      {
+        "id": "63b9c183-e50c-4fad-9a33-66625dfb28ec",
+        "show_id": "83f937f8-d7af-4d24-adaa-1742b9b2a875",
+        "seat_id": "5d39fd3c-c4c9-4fc0-a520-a67ecfed1b8d",
+        "seat_label": "A1",
+        "seat_type": "standard",
+        "price": 190.0
+      }
+    ],
+    "movie_title": "Midnight in Kyoto",
+    "show_datetime": "2026-12-08T19:45:00+05:30",
+    "theater_name": "PVR \u00b7 Phoenix Marketcity",
+    "screen_number": 2,
+    "refund_request": {
+      "id": "a474b6fc-0913-4fc7-8411-9716239e6a06",
+      "status": "Pending",
+      "amount": 190.0,
+      "decided_at": null,
+      "reason": "Customer cancellation",
+      "flagged_for_review": false
+    },
+    "cancellation_message": "Booking cancelled. Refund request is pending staff approval."
+  },
+  "refund_requests_mine_top2": [
+    {
+      "id": "a474b6fc-0913-4fc7-8411-9716239e6a06",
+      "booking_id": "7887ad75-f959-44ce-856b-8f2c8163d41b",
+      "amount": 190.0,
+      "status": "Pending",
+      "approved_by": null,
+      "reason": "Customer cancellation",
+      "flagged_for_review": false,
+      "razorpay_refund_id": null,
+      "reviewed_at": null,
+      "created_at": "2026-12-07T08:56:19.520008+05:30"
+    }
+  ]
+}

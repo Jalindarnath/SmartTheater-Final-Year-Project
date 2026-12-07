@@ -1,0 +1,260 @@
+{
+  "analytics": {
+    "total_bookings": 1,
+    "net_revenue": 640.0,
+    "average_occupancy": 0.0,
+    "revpas": 0.11,
+    "open_support_tickets": 8,
+    "high_priority_tickets": 4,
+    "escalated_tickets": 2,
+    "total_tickets": 11,
+    "ai_triage_accuracy": "insufficient data",
+    "ai_triage_insufficient_data": true,
+    "ai_triage_status": "insufficient_data",
+    "ai_triage_reviewed_count": 3,
+    "staff_correction_rate": 33.3,
+    "sla_compliance": {
+      "total_tracked": 11,
+      "met_count": 6,
+      "breached_count": 5,
+      "compliance_rate_pct": 54.5
+    },
+    "routing_share": {
+      "auto_routed_count": 2,
+      "manual_triage_count": 1,
+      "escalated_count": 2,
+      "auto_routed_pct": 18.2,
+      "manual_triage_pct": 9.1,
+      "escalated_pct": 18.2
+    },
+    "accuracy_trend": [
+      {
+        "date": "2026-12-06",
+        "reviewed": 1,
+        "matched": 1,
+        "accuracy_pct": 100.0
+      },
+      {
+        "date": "2026-12-07",
+        "reviewed": 2,
+        "matched": 1,
+        "accuracy_pct": 50.0
+      }
+    ],
+    "ticket_volume_by_category": [
+      {
+        "category": "Booking",
+        "count": 2,
+        "percent": 18.2
+      },
+      {
+        "category": "Payment",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Refund",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Seating",
+        "count": 2,
+        "percent": 18.2
+      },
+      {
+        "category": "Technical Issues",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Discounts",
+        "count": 4,
+        "percent": 36.4
+      }
+    ],
+    "booking_trend": [
+      {
+        "date": "30 Nov",
+        "bookings": 0,
+        "revenue": 0.0
+      },
+      {
+        "date": "01 Dec",
+        "bookings": 0,
+        "revenue": 0.0
+      },
+      {
+        "date": "02 Dec",
+        "bookings": 0,
+        "revenue": 0.0
+      },
+      {
+        "date": "03 Dec",
+        "bookings": 0,
+        "revenue": 0.0
+      },
+      {
+        "date": "04 Dec",
+        "bookings": 0,
+        "revenue": 0.0
+      },
+      {
+        "date": "05 Dec",
+        "bookings": 1,
+        "revenue": 640.0
+      },
+      {
+        "date": "06 Dec",
+        "bookings": 0,
+        "revenue": 0.0
+      }
+    ],
+    "category_distribution": [
+      {
+        "category": "Booking",
+        "count": 2,
+        "percent": 18.2
+      },
+      {
+        "category": "Payment",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Refund",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Seating",
+        "count": 2,
+        "percent": 18.2
+      },
+      {
+        "category": "Technical Issues",
+        "count": 1,
+        "percent": 9.1
+      },
+      {
+        "category": "Discounts",
+        "count": 4,
+        "percent": 36.4
+      }
+    ],
+    "movie_stats": [
+      {
+        "movie_id": "54318a42-eb67-44e8-a9b1-7db6ad518ff2",
+        "title": "The Last Orbit",
+        "format": "IMAX 2D",
+        "bookings": 1,
+        "net_revenue": 640.0,
+        "occupancy": 0.1,
+        "revpas": 0.25,
+        "status": "Now showing"
+      }
+    ],
+    "sentiment_distribution": {
+      "Positive": 1,
+      "Neutral": 3,
+      "Negative": 7
+    },
+    "date_range": {
+      "start_date": "2026-11-30",
+      "end_date": "2026-12-07"
+    }
+  },
+  "ml_metrics": {
+    "model_loaded": true,
+    "active_version": "svm-platt-20261206034028",
+    "feedback_log_count": 1,
+    "metrics": {
+      "model_version": "svm-platt-20261206034028",
+      "dataset_rows": 3000,
+      "train_rows": 2400,
+      "test_rows": 600,
+      "categories": [
+        "Booking",
+        "Discounts",
+        "Payment",
+        "Refund",
+        "Seating",
+        "Technical Issues"
+      ],
+      "accuracy": 0.9517,
+      "macro_f1": 0.9526,
+      "share_confidence_ge_075": 0.9517,
+      "trained_at": "2026-12-06T03:40:28.330345+00:00"
+    }
+  },
+  "rules": {
+    "rules": {
+      "version": 23,
+      "confidence_threshold": 0.75,
+      "safety_patterns": [
+        "\\bfire alarm\\b",
+        "\\b(?:aag|fire)\\s+(?:lag|in|near|at|inside|broke)\\b",
+        "\\bif there is a fire\\b",
+        "\\bsmoke\\s+(?:coming|near|from|in|inside|at)\\b",
+        "\\b(?:dhuan|dhhuan)\\b",
+        "\\bburning smell\\b",
+        "\\bsparks?\\s+(?:were\\s+|are\\s+)?(?:coming|from|near|out)\\b",
+        "\\bshort circuit\\b",
+        "\\bgas\\s+(?:leak|smell)\\b",
+        "\\b(?:injured|bleeding|fainted|collapsed|behosh|chest pain|crushed)\\b",
+        "\\bneed\\s+(?:a\\s+doctor|medical\\s+help|mdeical\\s+help)\\b",
+        "\\b(?:getting\\s+hurt|geting\\s+crushed|getting\\s+crushed|fight\\s+broke\\s+out|stampede)\\b",
+        "\\b(?:emergency\\s+exit|exit\\s+door|exit\\s+corridor)\\b.{0,40}\\b(?:locked|blocked)\\b",
+        "\\bexit\\s+(?:blocked|locked)\\b",
+        "\\b(?:harassed|harased|harassment)\\b",
+        "\\bsuspicious\\s+(?:unattended\\s+)?bag\\b",
+        "\\bchild\\s+(?:is\\s+)?missing\\b",
+        "\\bhanging\\s+loose\\b",
+        "\\bmay\\s+fall\\s+on\\s+the\\s+audience\\b"
+      ],
+      "ignore_patterns": [
+        "\\bfire\\s+safety\\s+certificate\\b",
+        "\\bbook\\s+seats?\\s+near\\s+the\\s+emergency\\s+exit\\b",
+        "\\bsmoke\\s+effect\\b",
+        "\\bfirst\\s+aid\\s+kit\\s+info\\b",
+        "\\bexit\\s+board\\b",
+        "\\bpolicy\\s+on\\s+outside\\s+food\\b"
+      ],
+      "priority_sla_hours": {
+        "Payment": {
+          "priority": "P2-HIGH",
+          "sla_minutes": 60
+        },
+        "Booking": {
+          "priority": "P2-HIGH",
+          "sla_minutes": 60
+        },
+        "Refund": {
+          "priority": "P2-HIGH",
+          "sla_minutes": 60
+        },
+        "Seating": {
+          "priority": "P3-MEDIUM",
+          "sla_minutes": 240
+        },
+        "Technical Issues": {
+          "priority": "P3-MEDIUM",
+          "sla_minutes": 240
+        },
+        "Discounts": {
+          "priority": "P4-LOW",
+          "sla_minutes": 1440
+        },
+        "Manual_Triage": {
+          "priority": "P3-MEDIUM",
+          "sla_minutes": 240
+        },
+        "P1-CRITICAL": {
+          "priority": "P1-CRITICAL",
+          "sla_minutes": 5
+        }
+      }
+    },
+    "versions": []
+  }
+}

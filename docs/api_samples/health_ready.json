@@ -1,0 +1,31 @@
+{
+  "health": {
+    "status": "ok",
+    "app": "SmartTheater API",
+    "version": "1.0.0",
+    "database": {
+      "status": "connected",
+      "dialect": "postgresql"
+    },
+    "redis": {
+      "status": "connected"
+    },
+    "redis_connected": true,
+    "ml_model": {
+      "loaded": true,
+      "version": "svm-platt-20261206034028"
+    },
+    "ml_model_loaded": true,
+    "gemini_configured": false,
+    "simulated_payment": true
+  },
+  "ready": {
+    "status": "ready",
+    "database": {
+      "status": "connected",
+      "dialect": "postgresql"
+    },
+    "redis_connected": true,
+    "ml_model_loaded": true
+  }
+}
