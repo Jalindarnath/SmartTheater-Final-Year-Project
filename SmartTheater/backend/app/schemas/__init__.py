@@ -390,13 +390,18 @@ class PaymentSimulateRequest(BaseModel):
     signature_verified: Optional[bool] = None
 
 
+class MockPayRequest(BaseModel):
+    outcome: str = Field("success", pattern=r'^(success|failure)$')
+
+
 class PaymentOrderResponse(BaseModel):
     booking_id: str
     razorpay_order_id: str
     amount: float
     amount_paise: int
     currency: str = "INR"
-    key_id: str
+    payment_mode: str = "mock"
+    key_id: Optional[str] = None
     is_mock: bool
 
 

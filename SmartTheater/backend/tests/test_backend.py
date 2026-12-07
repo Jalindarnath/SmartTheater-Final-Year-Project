@@ -1562,6 +1562,101 @@ def test_real_uvicorn_websocket_staff_live_push(seeded_db, tmp_path):
         log_file.close()
 
 
+def test_payment_modes_mock_pay_and_shows_date_filter(client):
+    from datetime import datetime, timedelta, timezone
+    from app.core.config import settings
+    from app.services import payment_service
+
+    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    headers = {"Authorization": f"Bearer {cust['access_token']}"}
+
+    movies = client.get("/api/movies").json()
+    movie = movies[0]
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+
+    # 1. Both ?date= and deprecated ?show_date= work identically on GET /movies/{id}/shows
+    shows_by_date = client.get(f"/api/movies/{movie['id']}/shows?date={tomorrow}")
+    shows_by_alias = client.get(f"/api/movies/{movie['id']}/shows?show_date={tomorrow}")
+    assert shows_by_date.status_code == 200
+    assert shows_by_alias.status_code == 200
+    assert shows_by_date.json() == shows_by_alias.json()
+
+    show_id = shows_by_date.json()[-1]["id"]
+    seats = [s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["status"] == "Available"]
+    s1, s2 = seats[0], seats[1]
+
+    # 2. MOCK_PAYMENTS=true forces mock even when Razorpay keys are populated
+    orig_mock = settings.MOCK_PAYMENTS
+    orig_key_id = settings.RAZORPAY_KEY_ID
+    orig_key_sec = settings.RAZORPAY_KEY_SECRET
+    orig_env = settings.ENV
+    try:
+        settings.MOCK_PAYMENTS = True
+        settings.RAZORPAY_KEY_ID = "rzp_test_forced_check"
+        settings.RAZORPAY_KEY_SECRET = "rzp_secret_forced_check"
+        assert payment_service._using_mock() is True
+        assert payment_service.get_key_id() is None
+
+        # Lock + create booking 1 -> payment-order returns payment_mode="mock" & key_id=None
+        assert client.post(f"/api/shows/{show_id}/seat-locks", headers=headers, json={"seat_ids": [s1["id"]]}).status_code == 200
+        bk1 = client.post(
+            "/api/bookings",
+            headers=headers,
+            json={
+                "show_id": show_id,
+                "seat_ids": [s1["id"]],
+                "contact_email": "arjun.shah@gmail.com",
+                "contact_mobile": "+919876543210",
+            },
+        ).json()
+        ord1 = client.post(f"/api/bookings/{bk1['id']}/payment-order", headers=headers)
+        assert ord1.status_code == 200
+        assert ord1.json()["payment_mode"] == "mock"
+        assert ord1.json()["key_id"] is None
+        assert ord1.json()["is_mock"] is True
+
+        # mock-pay success confirms booking
+        mp_ok = client.post(f"/api/bookings/{bk1['id']}/mock-pay", headers=headers, json={"outcome": "success"})
+        assert mp_ok.status_code == 200
+        assert mp_ok.json()["status"] == "Confirmed"
+        assert mp_ok.json()["payment_mode"] == "mock"
+
+        # mock-pay failure cancels booking & releases seat to Available
+        assert client.post(f"/api/shows/{show_id}/seat-locks", headers=headers, json={"seat_ids": [s2["id"]]}).status_code == 200
+        bk2 = client.post(
+            "/api/bookings",
+            headers=headers,
+            json={
+                "show_id": show_id,
+                "seat_ids": [s2["id"]],
+                "contact_email": "arjun.shah@gmail.com",
+                "contact_mobile": "+919876543210",
+            },
+        ).json()
+        mp_fail = client.post(f"/api/bookings/{bk2['id']}/mock-pay", headers=headers, json={"outcome": "failure"})
+        assert mp_fail.status_code == 200
+        assert mp_fail.json()["status"] == "Cancelled"
+        seat_after = next(s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["id"] == s2["id"])
+        assert seat_after["status"] == "Available"
+
+        # Production guard: ENV=production -> mock-pay returns 404
+        settings.ENV = "production"
+        assert client.post(f"/api/bookings/{bk1['id']}/mock-pay", headers=headers, json={"outcome": "success"}).status_code == 404
+        settings.ENV = "development"
+
+        # Razorpay mode: MOCK_PAYMENTS=false + keys -> _using_mock is False, mock-pay returns 404
+        settings.MOCK_PAYMENTS = False
+        assert payment_service._using_mock() is False
+        assert payment_service.get_key_id() == "rzp_test_forced_check"
+        assert client.post(f"/api/bookings/{bk1['id']}/mock-pay", headers=headers, json={"outcome": "success"}).status_code == 404
+    finally:
+        settings.MOCK_PAYMENTS = orig_mock
+        settings.RAZORPAY_KEY_ID = orig_key_id
+        settings.RAZORPAY_KEY_SECRET = orig_key_sec
+        settings.ENV = orig_env
+
+
+
 
 
 

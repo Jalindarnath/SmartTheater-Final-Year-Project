@@ -24,18 +24,17 @@ class PaymentProviderError(RuntimeError):
 
 
 def _using_mock() -> bool:
-    if settings.TESTING and settings.MOCK_PAYMENTS:
+    """Force mock provider whenever MOCK_PAYMENTS=true, even if Razorpay keys exist in env."""
+    if settings.MOCK_PAYMENTS:
         return True
     has_keys = bool(settings.RAZORPAY_KEY_ID.strip() and settings.RAZORPAY_KEY_SECRET.strip())
     if has_keys:
         return False
-    if settings.MOCK_PAYMENTS:
-        return True
     raise PaymentProviderError("Razorpay keys are not configured and MOCK_PAYMENTS is disabled.")
 
 
-def get_key_id() -> str:
-    return _MOCK_KEY_ID if _using_mock() else settings.RAZORPAY_KEY_ID
+def get_key_id() -> str | None:
+    return None if _using_mock() else settings.RAZORPAY_KEY_ID
 
 
 def get_key_secret() -> str:
@@ -59,7 +58,8 @@ def create_order(*, amount_inr: float, receipt: str, currency: str = "INR") -> d
             "amount": amount_paise,
             "currency": currency,
             "receipt": receipt,
-            "key_id": _MOCK_KEY_ID,
+            "payment_mode": "mock",
+            "key_id": None,
             "is_mock": True,
         }
 
@@ -74,6 +74,7 @@ def create_order(*, amount_inr: float, receipt: str, currency: str = "INR") -> d
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+            data["payment_mode"] = "razorpay"
             data["key_id"] = settings.RAZORPAY_KEY_ID
             data["is_mock"] = False
             return data

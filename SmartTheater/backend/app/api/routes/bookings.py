@@ -32,6 +32,7 @@ from app.schemas import (
     BookingItemResponse,
     BookingResponse,
     ETicketResponse,
+    MockPayRequest,
     PaymentOrderResponse,
     PaymentSimulateRequest,
 )
@@ -499,9 +500,122 @@ def create_payment_order(
         amount=booking.total_amount,
         amount_paise=int(order["amount"]),
         currency=order.get("currency", "INR"),
-        key_id=order["key_id"],
+        payment_mode=order.get("payment_mode", "mock"),
+        key_id=order.get("key_id"),
         is_mock=bool(order.get("is_mock", False)),
     )
+
+
+def _fail_booking_payment(
+    db: Session,
+    *,
+    booking: Booking,
+    payment: Payment,
+    owner_id: str,
+    failure_reason: str,
+) -> Booking:
+    now = datetime.now(timezone.utc)
+    booking.status = BookingStatus.cancelled
+    booking.cancelled_at = now
+    payment.status = PaymentStatus.failed
+    payment.signature_verified = False
+    payment.failure_reason = failure_reason
+
+    if booking.items:
+        show_id = booking.items[0].show_id
+        seat_ids = [item.seat_id for item in booking.items]
+        db.query(ShowSeat).filter(
+            ShowSeat.show_id == show_id,
+            ShowSeat.seat_id.in_(seat_ids),
+            ShowSeat.status.in_([ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending]),
+        ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
+
+    db.commit()
+    db.refresh(booking)
+
+    if booking.items:
+        try:
+            seat_lock_service.release_seat_locks(
+                booking.items[0].show_id,
+                [item.seat_label for item in booking.items],
+                owner_id=owner_id,
+            )
+        except seat_lock_service.RedisUnavailableError:
+            pass
+    return booking
+
+
+@router.post("/{booking_id}/mock-pay")
+def mock_pay_booking(
+    booking_id: str,
+    payload: MockPayRequest = MockPayRequest(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Offline mock payment endpoint running the exact same server-side finalization
+    path as /payments/verify. Disabled (404) when MOCK_PAYMENTS is off or ENV=production.
+    """
+    if not settings.MOCK_PAYMENTS or settings.ENV.lower() == "production":
+        raise HTTPException(status_code=404, detail="Endpoint not available.")
+
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.payment))
+        .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking.status != BookingStatus.pending:
+        raise HTTPException(status_code=409, detail=f"Booking is already in '{booking.status.value}' state.")
+
+    payment = booking.payment
+    if not payment:
+        payment = Payment(
+            booking_id=booking.id,
+            amount=booking.total_amount,
+            status=PaymentStatus.pending,
+            razorpay_order_id=f"order_mock_{uuid.uuid4().hex[:12]}",
+            is_simulated=True,
+        )
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+
+    if payload.outcome == "failure":
+        _fail_booking_payment(
+            db,
+            booking=booking,
+            payment=payment,
+            owner_id=current_user.id,
+            failure_reason="Mock payment failure",
+        )
+        return {
+            "booking_id": booking.id,
+            "reference": booking.reference,
+            "status": booking.status.value,
+            "payment_mode": "mock",
+            "outcome": "failure",
+        }
+
+    order_id = payment.razorpay_order_id or f"order_mock_{uuid.uuid4().hex[:12]}"
+    payment.razorpay_order_id = order_id
+    db.commit()
+    booking, already_processed, flagged_late_refund = finalize_verified_payment(
+        db,
+        razorpay_order_id=order_id,
+        razorpay_payment_id=f"pay_mock_{uuid.uuid4().hex[:12]}",
+    )
+    return {
+        "booking_id": booking.id,
+        "reference": booking.reference,
+        "status": booking.status.value,
+        "signature_verified": True,
+        "already_processed": already_processed,
+        "flagged_for_refund_review": flagged_late_refund,
+        "payment_mode": "mock",
+    }
 
 
 @router.post("/{booking_id}/pay", response_model=BookingResponse)

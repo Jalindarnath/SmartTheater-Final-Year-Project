@@ -144,7 +144,10 @@ def get_movie(movie_id: str, db: Session = Depends(get_db)):
 @router.get("/{movie_id}/shows", response_model=List[ShowResponse])
 def get_shows_for_movie(
     movie_id: str,
-    show_date: Optional[date] = Query(None, description="Filter by date (YYYY-MM-DD)"),
+    date_filter: Optional[date] = Query(None, alias="date", description="Filter by date (YYYY-MM-DD)"),
+    show_date_alias: Optional[date] = Query(
+        None, alias="show_date", deprecated=True, description="Deprecated alias for date"
+    ),
     db: Session = Depends(get_db),
 ):
     """List upcoming shows for a movie with pricing, screen details, and available seat count."""
@@ -158,8 +161,9 @@ def get_shows_for_movie(
         .options(joinedload(Show.screen).joinedload(Screen.theater))
         .filter(Show.movie_id == movie_id, Show.is_active == True, Show.show_datetime > now)
     )
-    if show_date:
-        q = q.filter(func.date(Show.show_datetime) == show_date)
+    effective_date = date_filter or show_date_alias
+    if effective_date:
+        q = q.filter(func.date(Show.show_datetime) == effective_date)
 
     shows = q.order_by(Show.show_datetime).all()
 

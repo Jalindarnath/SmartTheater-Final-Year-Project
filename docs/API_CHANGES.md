@@ -99,3 +99,11 @@ This document records backend API contract additions and fixes for the frontend 
 - `SupportTicket.raw_text` is encrypted at rest using Fernet (`TICKET_ENCRYPTION_KEY`) and automatically purged after `RAW_TEXT_RETENTION_DAYS` (default `90`).
 - Added GDPR customer privacy endpoints: `GET /api/auth/me/export` and `DELETE /api/auth/me` (anonymizes PII & revokes active token).
 
+## Post-Gap-Analysis Fixes (Payments, Shows Query, Refunds, Privacy & CORS)
+- **Payment Mode & Mock Pay:** `MOCK_PAYMENTS=true` always forces mock mode regardless of Razorpay keys in env. `POST /api/bookings/{id}/payment-order` returns `payment_mode` (`"mock"` | `"razorpay"`) and omits `key_id` (`null`) in mock mode. Added `POST /api/bookings/{id}/mock-pay` (`{"outcome": "success"|"failure"}`), returning `404` when `MOCK_PAYMENTS=false` or `ENV=production`.
+- **Shows Date Filter:** `GET /api/movies/{id}/shows` now accepts `date` (matching `GET /api/movies`) and keeps `show_date` as a deprecated alias.
+- Added `GET /api/ready` readiness probe (`200` when DB, Redis, and SVM classifier are all ready; `503` otherwise).
+- Added sliding/fixed-window rate limiting (`429 RATE_LIMITED` with `Retry-After`) on `POST /api/auth/login`, `POST /api/auth/forgot-password`, `POST /api/support-tickets`, `POST /api/shows/{id}/seat-locks` (+ `/seats/lock`), `POST /api/bookings/{id}/payment-order`, and `POST /api/payments/verify`.
+- `SupportTicket.raw_text` is encrypted at rest using Fernet (`TICKET_ENCRYPTION_KEY`) and automatically purged after `RAW_TEXT_RETENTION_DAYS` (default `90`).
+- Added GDPR customer privacy endpoints: `GET /api/auth/me/export` and `DELETE /api/auth/me` (anonymizes PII & revokes active token).
+
