@@ -25,7 +25,6 @@ import {
   AlertCircle,
   ArrowLeft,
   RotateCcw,
-  CheckCircle2,
   XCircle,
   Film,
 } from 'lucide-react';
@@ -59,7 +58,6 @@ export default function CheckoutPage() {
 
   const [createdBooking, setCreatedBooking] = useState(null);
   const [paymentOrder, setPaymentOrder] = useState(null);
-  const [mockDialogOpen, setMockDialogOpen] = useState(false);
   const [paymentFailedMsg, setPaymentFailedMsg] = useState('');
   const [flaggedRefundMsg, setFlaggedRefundMsg] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -111,13 +109,11 @@ export default function CheckoutPage() {
 
   const handleCompleteBookingFlow = (bookingId, verifyRes) => {
     if (verifyRes?.flagged_for_refund_review) {
-      setMockDialogOpen(false);
       setFlaggedRefundMsg(
         `Your hold had expired and the seats were claimed before verification completed. A RefundRequest has been created for staff review on booking ${verifyRes.reference}.`
       );
       return;
     }
-    setMockDialogOpen(false);
     clearBooking();
     navigate(`/booking/confirmation/${bookingId}`, { replace: true });
   };
@@ -167,13 +163,15 @@ export default function CheckoutPage() {
         markHoldPromotedToOrder();
       }
 
-      if (order.payment_mode === 'mock') {
-        setMockDialogOpen(true);
+      if (order.payment_mode !== 'razorpay' || !order.key_id) {
+        setErrorMessage(
+          'Razorpay Checkout is not active on the backend server. Restart the backend so your .env Razorpay keys (MOCK_PAYMENTS=false) are loaded.'
+        );
         setIsProcessing(false);
         return;
       }
 
-      // Razorpay live checkout mode
+      // Razorpay Checkout mode using .env RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET
       const Razorpay = await loadRazorpayCheckout();
       const options = {
         key: order.key_id,
@@ -217,30 +215,6 @@ export default function CheckoutPage() {
       rzp.open();
     } catch (err) {
       setErrorMessage(err.message || 'Could not initiate booking payment.');
-      setIsProcessing(false);
-    }
-  };
-
-  const handleMockOutcome = async (outcome) => {
-    if (!createdBooking) return;
-    setIsProcessing(true);
-    setErrorMessage('');
-    try {
-      const res = await api.mockPayBooking(createdBooking.id, outcome);
-      if (outcome === 'failure' || res.status === 'Cancelled') {
-        setMockDialogOpen(false);
-        setPaymentOrder(null);
-        setCreatedBooking(null);
-        setPaymentFailedMsg(
-          'Demo payment failed as simulated. Your pending booking was cancelled and the seats were released back to the map.'
-        );
-        return;
-      }
-      handleCompleteBookingFlow(createdBooking.id, res);
-    } catch (err) {
-      setMockDialogOpen(false);
-      setPaymentFailedMsg(err.message || 'Demo payment processing failed.');
-    } finally {
       setIsProcessing(false);
     }
   };
@@ -588,7 +562,7 @@ export default function CheckoutPage() {
               </button>
 
               <div style={{ textAlign: 'center', fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-                Server-computed pricing · Supports Razorpay Checkout & Demo Mode
+                Server-computed pricing · Secured by Razorpay Checkout
               </div>
             </div>
           </div>
@@ -712,67 +686,6 @@ export default function CheckoutPage() {
           </div>
         </div>
       </div>
-
-      {/* Explicit Demo Payment Modal (payment_mode === "mock") */}
-      {mockDialogOpen && paymentOrder && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="demo-pay-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.7)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-            zIndex: 500,
-          }}
-        >
-          <div className="card" style={{ maxWidth: '440px', width: '100%', padding: '28px' }}>
-            <span className="badge-pill badge-warning" style={{ marginBottom: '12px' }}>
-              Demo payment
-            </span>
-            <h2 id="demo-pay-title" style={{ fontSize: '1.35rem', marginBottom: '8px' }}>
-              Demo payment gateway
-            </h2>
-            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Mock payments are active on this server. Choose an outcome for booking{' '}
-              <strong>{createdBooking?.reference}</strong> ({formatINR(paymentOrder.amount, { alwaysShowPaise: true })}).
-            </p>
-
-            <div style={{ background: 'var(--bg-secondary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', fontSize: '0.82rem', marginBottom: '20px' }}>
-              <div>Order ID: <code>{paymentOrder.razorpay_order_id}</code></div>
-              <div>Mode: <strong>{paymentOrder.payment_mode}</strong></div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => handleMockOutcome('success')}
-                className="btn-navy"
-                style={{ flex: 1, background: 'var(--teal-primary)' }}
-              >
-                <CheckCircle2 size={16} />
-                <span>{isProcessing ? 'Processing…' : 'Simulate Success'}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => handleMockOutcome('failure')}
-                className="btn-outline"
-                style={{ flex: 1, borderColor: 'var(--danger-border)', color: 'var(--danger-text)' }}
-              >
-                <XCircle size={16} />
-                <span>Simulate Failure</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

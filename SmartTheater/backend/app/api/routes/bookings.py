@@ -653,7 +653,9 @@ def simulate_payment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Demo/legacy simulated payment endpoint for Pending bookings."""
+    """Demo/legacy simulated payment endpoint for Pending bookings (disabled when MOCK_PAYMENTS is off)."""
+    if not settings.MOCK_PAYMENTS or settings.ENV.lower() == "production":
+        raise HTTPException(status_code=404, detail="Endpoint not available.")
     booking = (
         db.query(Booking)
         .options(joinedload(Booking.items), joinedload(Booking.payment))

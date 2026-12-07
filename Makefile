@@ -30,7 +30,8 @@ seed:
 	cd $(BACKEND_DIR) && $(abspath $(PYTHON)) -m app.db.seed
 
 run:
-	cd $(BACKEND_DIR) && $(abspath $(PYTHON)) -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+	cd $(BACKEND_DIR) && $(abspath $(PYTHON)) -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-include '*.env'
 
 test:
 	cd $(BACKEND_DIR) && TESTING=true $(abspath $(PYTHON)) -m pytest -v
+

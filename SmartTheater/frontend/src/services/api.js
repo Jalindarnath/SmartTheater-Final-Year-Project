@@ -296,11 +296,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  mockPayBooking: (bookingId, outcome = 'success') =>
-    request(`/bookings/${bookingId}/mock-pay`, {
-      method: 'POST',
-      body: JSON.stringify({ outcome }),
-    }),
   verifyPayment: (payload) =>
     request('/payments/verify', {
       method: 'POST',

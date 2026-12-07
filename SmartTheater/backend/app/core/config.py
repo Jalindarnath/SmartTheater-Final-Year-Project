@@ -77,7 +77,8 @@ class Settings:
     RAZORPAY_KEY_ID: str = os.getenv("RAZORPAY_KEY_ID", "")
     RAZORPAY_KEY_SECRET: str = os.getenv("RAZORPAY_KEY_SECRET", "")
     RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
-    MOCK_PAYMENTS: bool = os.getenv("MOCK_PAYMENTS", "true").lower() == "true"
+    _HAS_RAZORPAY_KEYS: bool = bool(RAZORPAY_KEY_ID.strip() and RAZORPAY_KEY_SECRET.strip())
+    MOCK_PAYMENTS: bool = os.getenv("MOCK_PAYMENTS", "false" if _HAS_RAZORPAY_KEYS else "true").lower() == "true"
     SIMULATED_PAYMENT: bool = MOCK_PAYMENTS
     DEFAULT_CONVENIENCE_FEE: float = float(os.getenv("DEFAULT_CONVENIENCE_FEE", "40.0"))
     DEFAULT_GST_RATE: float = float(os.getenv("DEFAULT_GST_RATE", "0.18"))

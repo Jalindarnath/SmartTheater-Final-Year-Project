@@ -15,6 +15,7 @@ from pathlib import Path
 USE_SQLITE = os.getenv("USE_SQLITE_TESTS", "false").lower() == "true"
 
 os.environ["TESTING"] = "true"
+os.environ["MOCK_PAYMENTS"] = "true"
 if USE_SQLITE:
     os.environ["DATABASE_URL"] = "sqlite:///./test_smarttheater.db"
 else:
