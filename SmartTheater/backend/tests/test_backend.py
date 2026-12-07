@@ -1450,6 +1450,119 @@ def test_postgres_booking_lifecycle_and_20_parallel_bookings(client, seeded_db):
     assert statuses.count(409) == 19, f"Expected 19 conflicts, got {statuses}"
 
 
+def test_logging_request_id_filter_outside_request():
+    import io
+    import logging
+    from app.utils.logging_config import RequestIDFilter, configure_logging
+
+    configure_logging("text")
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.addFilter(RequestIDFilter())
+    handler.setFormatter(logging.Formatter("%(levelname)s [req=%(request_id)s] %(name)s: %(message)s"))
+
+    sa_logger = logging.getLogger("sqlalchemy.engine.Engine.test_probe")
+    sa_logger.setLevel(logging.INFO)
+    sa_logger.addHandler(handler)
+    try:
+        # Outside any HTTP request context -> request_id must be '-' and never raise KeyError
+        sa_logger.info("Background sweep probe ROLLBACK")
+        out = stream.getvalue()
+        assert "[req=-]" in out
+        assert "Background sweep probe ROLLBACK" in out
+    finally:
+        sa_logger.removeHandler(handler)
+
+
+def test_real_uvicorn_websocket_staff_live_push(seeded_db, tmp_path):
+    import json
+    import socket
+    import time
+    import httpx
+    from websockets.sync.client import connect as ws_connect
+
+    # Pick an ephemeral localhost port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    env = os.environ.copy()
+    env["TESTING"] = "true"
+    log_file = open(tmp_path / "uvicorn_ws.log", "w", encoding="utf-8")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    base_url = f"http://127.0.0.1:{port}/api"
+    try:
+        # Wait for uvicorn to listen cleanly
+        ready = False
+        for _ in range(40):
+            try:
+                if httpx.get(f"{base_url}/health", timeout=1.0).status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.25)
+        assert ready, "Uvicorn subprocess failed to start within 10s"
+
+        staff_tok = httpx.post(
+            f"{base_url}/auth/login",
+            json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+            timeout=5.0,
+        ).json()["access_token"]
+        cust_tok = httpx.post(
+            f"{base_url}/auth/login",
+            json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+            timeout=5.0,
+        ).json()["access_token"]
+
+        with ws_connect(f"ws://127.0.0.1:{port}/api/ws/staff/tickets?token={staff_tok}", open_timeout=5) as ws:
+            hello = json.loads(ws.recv(timeout=5))
+            assert hello["event"] == "connected"
+
+            r_norm = httpx.post(
+                f"{base_url}/support-tickets",
+                headers={"Authorization": f"Bearer {cust_tok}"},
+                json={
+                    "subject": "Uvicorn WS coupon check",
+                    "description": "Promo code WELCOME20 discount failed on checkout.",
+                },
+                timeout=10.0,
+            )
+            assert r_norm.status_code == 201
+            ev1 = json.loads(ws.recv(timeout=5))
+            assert ev1["event"] == "ticket.created"
+            assert ev1["reference"] == r_norm.json()["reference"]
+
+            r_safe = httpx.post(
+                f"{base_url}/support-tickets",
+                headers={"Authorization": f"Bearer {cust_tok}"},
+                json={
+                    "subject": "Uvicorn WS safety emergency",
+                    "description": "Help!! Sparks coming from socket and smoke near Screen 2 exit blocked!",
+                },
+                timeout=10.0,
+            )
+            assert r_safe.status_code == 201
+            ev2 = json.loads(ws.recv(timeout=5))
+            assert ev2["event"] == "ticket.safety_escalated"
+            assert ev2["priority"] == "P1-CRITICAL"
+            assert ev2["reference"] == r_safe.json()["reference"]
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log_file.close()
+
+
+
 
 
 

@@ -59,7 +59,11 @@ Response Header: `X-Request-ID` on every response; `X-Total-Count`, `X-Page`, `X
 - `GET /api/support-tickets/staff/all` (`Support Staff`/`Administrator`) — Queue sorted `P1-CRITICAL` first then shortest SLA remaining.
 - `GET /api/support-tickets/staff/notifications` (`Support Staff`/`Administrator`) — Safety escalation & SLA breach alerts.
 - `PATCH /api/support-tickets/{ticket_id}/take`, `/acknowledge`, `/resolve`, `/close`, `/reopen`, `/assign-category`, `/correct-category` (and backward-compatible `PATCH /api/support-tickets/{ticket_id}`) — Strict state machine (`409 INVALID_STATE_TRANSITION` on invalid edges) + append-only `FeedbackLog`.
-- `WS /api/ws/staff/tickets?token=<jwt>` — Live `Support Staff`/`Administrator` WebSocket notifications.
+- `WS /api/ws/staff/tickets?token=<jwt>` — Live `Support Staff`/`Administrator` WebSocket notifications. Emits JSON frames:
+  - Connected: `{"event": "connected", "user": "<full_name>", "role": "<role>"}`
+  - Normal/manual ticket created: `{"event": "ticket.created", "ticket_id": "<uuid>", "reference": "ST-...", "status": "Auto_Routed|Manual_Triage", "priority": "P2-HIGH|P3-MEDIUM|P4-LOW", "category": "...", "department": "...", "safety_critical": false}`
+  - Safety escalation: `{"event": "ticket.safety_escalated", "ticket_id": "<uuid>", "reference": "ST-...", "status": "Escalated", "priority": "P1-CRITICAL", "category": "...", "department": "Theater Operations", "safety_critical": true}`
+  - Ticket updated: `{"event": "ticket.updated", "ticket_id": "<uuid>", "reference": "ST-...", "status": "...", "priority": "..."}`
 - `GET /api/admin/model/metrics`, `GET /api/admin/feedback/export?format=csv|jsonl`, `POST /api/admin/model/retrain`, `GET/PUT /api/admin/rules` (`Administrator`).
 
 ## 8. Admin Operations & Analytics (`Admin Operations`, `Admin Analytics`)

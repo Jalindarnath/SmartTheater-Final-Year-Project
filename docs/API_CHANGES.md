@@ -72,7 +72,7 @@ This document records backend API contract additions and fixes for the frontend 
 6. **Support Tickets (`GET /api/support-tickets`, `GET /api/support-tickets/staff/all`, `PATCH /api/support-tickets/{id}`)**
    - List responses (`TicketListResponse`) now include `activities` (activity history) and `sla_due_at`.
    - Field names on responses: `category`, `confidence`, `summary`, `masked_text`, `entities`, `model_version`, `sla_due_at`, `booking_id`.
-75.    - `PATCH /api/support-tickets/{id}` accepts canonical Phase B5 status transitions (see below) and returns the full `TicketResponse` including `transitions` and `activities`.
+   - `PATCH /api/support-tickets/{id}` accepts canonical Phase B5 status transitions (see below) and returns the full `TicketResponse` including `transitions` and `activities`.
 
 ## Phase B5 Updates (Support Ticket Pipeline, Calibrated SVM, Rules, Gemini & ML Ops)
 - **Canonical Ticket Categories (unchanged):** `Booking`, `Discounts`, `Payment`, `Refund`, `Seating`, `Technical Issues`.
@@ -84,7 +84,7 @@ This document records backend API contract additions and fixes for the frontend 
   - `GET /api/support-tickets/staff/all`: sorted `P1-CRITICAL` first, then shortest SLA remaining.
   - `GET /api/support-tickets/staff/notifications`: duty alerts for safety escalations and SLA breaches.
   - Dedicated staff workflow actions: `PATCH /api/support-tickets/{id}/take`, `/acknowledge`, `/resolve`, `/close`, `/reopen`, `/assign-category`, `/correct-category` (keeps `PATCH /api/support-tickets/{id}` compatible).
-  - Live staff WebSocket: `WS /api/ws/staff/tickets?token=<jwt>` (requires `Support Staff` or `Administrator`).
+  - Live staff WebSocket: `WS /api/ws/staff/tickets?token=<jwt>` (requires `Support Staff` or `Administrator`). **Note:** `SmartTheater/frontend/vite.config.js` dev proxy for `/api` needs `ws: true` so WebSocket upgrades forward cleanly during Vite dev.
 - **Admin ML Ops & Dynamic Rules:**
   - `GET /api/admin/model/metrics`, `GET /api/admin/feedback/export?format=csv|jsonl`, `POST /api/admin/model/retrain` (promotes only if accuracy >= active), `GET/PUT /api/admin/rules` (YAML persisted + `RulesConfigVersion` audit history).
 
