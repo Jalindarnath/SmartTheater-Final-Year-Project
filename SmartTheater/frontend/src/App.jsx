@@ -25,6 +25,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import AccessDeniedPage from './pages/AccessDeniedPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProfilePage from './pages/ProfilePage';
+import HoldExpiredPage from './pages/HoldExpiredPage';
 
 export default function App() {
   return (
@@ -41,6 +42,7 @@ export default function App() {
                   <Route path="/movies" element={<HomePage />} />
                   <Route path="/movie/:id" element={<MovieDetailsPage />} />
                   <Route path="/booking/seats/:showId" element={<SeatSelectionPage />} />
+                  <Route path="/booking/hold-expired" element={<HoldExpiredPage />} />
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
