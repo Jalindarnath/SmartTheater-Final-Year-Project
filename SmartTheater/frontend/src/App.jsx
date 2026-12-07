@@ -1,10 +1,12 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { BookingProvider } from './contexts/BookingContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import ProtectedRoute from './components/ProtectedRoute';
+import { ROLES } from './utils/formatters';
 
 // Pages
 import HomePage from './pages/HomePage';
@@ -16,6 +18,12 @@ import MyBookingsPage from './pages/MyBookingsPage';
 import SupportPage from './pages/SupportPage';
 import StaffWorkspacePage from './pages/StaffWorkspacePage';
 import AdminAnalyticsPage from './pages/AdminAnalyticsPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import AccessDeniedPage from './pages/AccessDeniedPage';
+import NotFoundPage from './pages/NotFoundPage';
 
 export default function App() {
   return (
@@ -27,28 +35,68 @@ export default function App() {
               <Navbar />
               <main style={{ flex: 1 }}>
                 <Routes>
-                  {/* Customer Journey (01 Booking Journey) */}
+                  {/* Public Discovery & Auth */}
                   <Route path="/" element={<HomePage />} />
                   <Route path="/movies" element={<HomePage />} />
                   <Route path="/movie/:id" element={<MovieDetailsPage />} />
                   <Route path="/booking/seats/:showId" element={<SeatSelectionPage />} />
-                  <Route path="/booking/checkout" element={<CheckoutPage />} />
-                  <Route path="/booking/confirmation/:bookingId" element={<ConfirmationPage />} />
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/access-denied" element={<AccessDeniedPage />} />
 
-                  {/* Customer Journey (02 Booking Management) */}
-                  <Route path="/my-bookings" element={<MyBookingsPage />} />
+                  {/* Authenticated Customer Flows */}
+                  <Route
+                    path="/booking/checkout"
+                    element={
+                      <ProtectedRoute>
+                        <CheckoutPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/booking/confirmation/:bookingId"
+                    element={
+                      <ProtectedRoute>
+                        <ConfirmationPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/my-bookings"
+                    element={
+                      <ProtectedRoute>
+                        <MyBookingsPage />
+                      </ProtectedRoute>
+                    }
+                  />
 
                   {/* Customer Support Hub */}
                   <Route path="/support" element={<SupportPage />} />
 
-                  {/* Staff Workspace (Ticket Queue) */}
-                  <Route path="/staff/tickets" element={<StaffWorkspacePage />} />
+                  {/* Staff Workspace */}
+                  <Route
+                    path="/staff/tickets"
+                    element={
+                      <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
+                        <StaffWorkspacePage />
+                      </ProtectedRoute>
+                    }
+                  />
 
                   {/* Admin Platform & AI Analytics */}
-                  <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
+                  <Route
+                    path="/admin/analytics"
+                    element={
+                      <ProtectedRoute roles={[ROLES.ADMINISTRATOR, ROLES.SUPPORT_STAFF]}>
+                        <AdminAnalyticsPage />
+                      </ProtectedRoute>
+                    }
+                  />
 
-                  {/* Fallback */}
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  {/* Fallback 404 */}
+                  <Route path="*" element={<NotFoundPage />} />
                 </Routes>
               </main>
               <Footer />
