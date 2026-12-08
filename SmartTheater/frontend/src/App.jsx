@@ -17,6 +17,7 @@ import ConfirmationPage from './pages/ConfirmationPage';
 import MyBookingsPage from './pages/MyBookingsPage';
 import SupportPage from './pages/SupportPage';
 import StaffWorkspacePage from './pages/StaffWorkspacePage';
+import StaffRefundsPage from './pages/StaffRefundsPage';
 import AdminAnalyticsPage from './pages/AdminAnalyticsPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -92,6 +93,14 @@ export default function App() {
                     element={
                       <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
                         <StaffWorkspacePage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/staff/refunds"
+                    element={
+                      <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
+                        <StaffRefundsPage />
                       </ProtectedRoute>
                     }
                   />

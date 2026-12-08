@@ -45,13 +45,21 @@ export const TICKET_CATEGORIES = [
 ];
 
 export const TICKET_CATEGORY_DEPARTMENTS = {
-  Booking: 'Booking Support',
-  Discounts: 'Promotions & Loyalty',
-  Payment: 'Payments & Billing',
-  Refund: 'Refunds & Finance',
-  Seating: 'Venue Seating Support',
-  'Technical Issues': 'App & Portal Tech Support',
+  Booking: 'Booking Operations',
+  Discounts: 'Customer Experience',
+  Payment: 'Finance & Payments',
+  Refund: 'Finance & Payments',
+  Seating: 'Theater Operations',
+  'Technical Issues': 'Technical Support',
 };
+
+export const STAFF_DEPARTMENTS = [
+  'Booking Operations',
+  'Customer Experience',
+  'Finance & Payments',
+  'Theater Operations',
+  'Technical Support',
+];
 
 export const BOOKING_STATUSES = ['Pending', 'Confirmed', 'Cancelled', 'Expired'];
 export const REFUND_STATUSES = ['Pending', 'Approved', 'Rejected'];
@@ -196,3 +204,16 @@ export function isWithinCancellationCutoff(showDatetime, cutoffHours = 2) {
   const cutoffMs = d.getTime() - Number(cutoffHours || 2) * 3600_000;
   return Date.now() > cutoffMs;
 }
+
+export function formatSlaRemaining(slaDueAt, status) {
+  if (status === 'Resolved' || status === 'Closed') return 'Completed';
+  const d = parseDate(slaDueAt);
+  if (!d) return '—';
+  const diffMs = d.getTime() - Date.now();
+  const absMins = Math.floor(Math.abs(diffMs) / 60_000);
+  const hrs = Math.floor(absMins / 60);
+  const mins = absMins % 60;
+  const formatted = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  return diffMs < 0 ? `Overdue by ${formatted}` : `${formatted} left`;
+}
+

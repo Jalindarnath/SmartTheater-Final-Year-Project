@@ -555,22 +555,40 @@ export default function Navbar() {
                     </Link>
 
                     {isStaff && (
-                      <Link
-                        to="/staff/tickets"
-                        onClick={() => setUserMenuOpen(false)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          padding: '8px 12px',
-                          fontSize: '0.86rem',
-                          color: 'var(--text-main)',
-                          borderRadius: 'var(--radius-sm)',
-                        }}
-                      >
-                        <Headphones size={16} color="var(--teal-primary)" />
-                        <span>Staff Workspace</span>
-                      </Link>
+                      <>
+                        <Link
+                          to="/staff/tickets"
+                          onClick={() => setUserMenuOpen(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '8px 12px',
+                            fontSize: '0.86rem',
+                            color: 'var(--text-main)',
+                            borderRadius: 'var(--radius-sm)',
+                          }}
+                        >
+                          <Headphones size={16} color="var(--teal-primary)" />
+                          <span>Staff Workspace</span>
+                        </Link>
+                        <Link
+                          to="/staff/refunds"
+                          onClick={() => setUserMenuOpen(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '8px 12px',
+                            fontSize: '0.86rem',
+                            color: 'var(--text-main)',
+                            borderRadius: 'var(--radius-sm)',
+                          }}
+                        >
+                          <Ticket size={16} color="var(--warning)" />
+                          <span>Refund Queue</span>
+                        </Link>
+                      </>
                     )}
 
                     {isStaff && (
