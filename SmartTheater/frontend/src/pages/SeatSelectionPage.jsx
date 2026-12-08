@@ -22,37 +22,16 @@ import {
   Film,
 } from 'lucide-react';
 
-const SEAT_VISUALS = {
-  [SEAT_STATES.AVAILABLE]: {
-    bg: 'var(--seat-avail-bg)',
-    border: 'var(--seat-avail-border)',
-    text: 'var(--seat-avail-text)',
-    label: 'Available',
-  },
-  [SEAT_STATES.LOCKED_TEMPORARY]: {
-    bg: 'var(--warning-soft)',
-    border: 'var(--warning-border)',
-    text: 'var(--warning-text)',
-    label: 'Locked_Temporary',
-  },
-  [SEAT_STATES.BOOKING_PENDING]: {
-    bg: 'var(--info-soft)',
-    border: 'var(--info-border)',
-    text: 'var(--info-text)',
-    label: 'Booking_Pending',
-  },
-  [SEAT_STATES.BOOKED]: {
-    bg: 'var(--seat-booked-bg)',
-    border: 'var(--seat-booked-border)',
-    text: 'var(--seat-booked-text)',
-    label: 'Booked',
-  },
-  [SEAT_STATES.MAINTENANCE_BLOCKED]: {
-    bg: 'var(--danger-soft)',
-    border: 'var(--danger-border)',
-    text: 'var(--danger-text)',
-    label: 'Maintenance_Blocked',
-  },
+const AVAILABLE_VISUAL = {
+  bg: 'var(--seat-avail-bg)',
+  border: 'var(--seat-avail-border)',
+  text: 'var(--seat-avail-text)',
+};
+
+const BOOKED_VISUAL = {
+  bg: 'var(--seat-booked-bg)',
+  border: 'var(--seat-booked-border)',
+  text: 'var(--seat-booked-text)',
 };
 
 export default function SeatSelectionPage() {
@@ -290,7 +269,7 @@ export default function SeatSelectionPage() {
               {rowSeats.map((seat, idx) => {
                 const isSelected = selectedIds.has(seat.id);
                 const isAvail = seat.status === SEAT_STATES.AVAILABLE;
-                const vis = SEAT_VISUALS[seat.status] || SEAT_VISUALS[SEAT_STATES.BOOKED];
+                const vis = isAvail ? AVAILABLE_VISUAL : BOOKED_VISUAL;
                 const addAisleGap = rowSeats.length >= 8 && (idx === 2 || idx === rowSeats.length - 3);
 
                 return (
@@ -300,8 +279,8 @@ export default function SeatSelectionPage() {
                       data-seat-id={seat.id}
                       data-seat-label={seat.seat_label}
                       data-seat-status={seat.status}
-                      aria-label={`Seat ${seat.seat_label} - ${isSelected ? 'Selected' : seat.status}${seat.is_accessible ? ' (Wheelchair accessible)' : ''}`}
-                      title={`${seat.seat_label} · ${isSelected ? 'Selected' : seat.status} · ${formatINR(seat.price)}${seat.is_accessible ? ' · Accessible' : ''}`}
+                      aria-label={`Seat ${seat.seat_label} - ${isSelected ? 'Selected' : isAvail ? 'Available' : 'Booked'}${seat.is_accessible ? ' (Wheelchair accessible)' : ''}`}
+                      title={`${seat.seat_label} · ${isSelected ? 'Selected' : isAvail ? 'Available' : 'Booked'} · ${formatINR(seat.price)}${seat.is_accessible ? ' · Accessible' : ''}`}
                       disabled={!isAvail}
                       onClick={() => handleSeatClick(seat)}
                       style={{
@@ -320,7 +299,7 @@ export default function SeatSelectionPage() {
                         cursor: isAvail ? 'pointer' : 'not-allowed',
                       }}
                     >
-                      {seat.status === SEAT_STATES.MAINTENANCE_BLOCKED ? '×' : seat.col_number}
+                      {seat.col_number}
                       {seat.is_accessible && (
                         <Accessibility
                           size={9}
@@ -451,31 +430,19 @@ export default function SeatSelectionPage() {
                   : 'Auditorium Seat Map'}
               </div>
 
-              {/* Legend covering Selected + all 5 canonical backend seat states */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.78rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+              {/* Legend: Available, Selected, Booked */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', fontSize: '0.8rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <div style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1px solid var(--seat-avail-border)', background: 'var(--seat-avail-bg)' }} />
                   <span style={{ color: 'var(--text-muted)' }}>Available</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <div style={{ width: '14px', height: '14px', borderRadius: '3px', background: 'var(--seat-selected-bg)' }} />
                   <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>Selected</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <div style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1px solid var(--warning-border)', background: 'var(--warning-soft)' }} />
-                  <span style={{ color: 'var(--warning-text)' }}>Locked_Temporary</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <div style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1px solid var(--info-border)', background: 'var(--info-soft)' }} />
-                  <span style={{ color: 'var(--info-text)' }}>Booking_Pending</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <div style={{ width: '14px', height: '14px', borderRadius: '3px', background: 'var(--seat-booked-bg)' }} />
                   <span style={{ color: 'var(--text-muted)' }}>Booked</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <div style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1px solid var(--danger-border)', background: 'var(--danger-soft)' }} />
-                  <span style={{ color: 'var(--danger-text)' }}>Maintenance_Blocked</span>
                 </div>
               </div>
             </div>
@@ -522,7 +489,7 @@ export default function SeatSelectionPage() {
               }}
             >
               <Info size={14} />
-              <span>Selecting Continue locks your seats atomically for 10 minutes while you complete checkout.</span>
+              <span>Seat numbers run left to right. Your selected seats are kept together.</span>
             </div>
           </div>
 
@@ -658,7 +625,7 @@ export default function SeatSelectionPage() {
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--teal-primary)', fontWeight: 600, marginBottom: '6px' }}>
                 <ShieldCheck size={15} />
-                <span>All-or-nothing Redis lock keeps your group seated together.</span>
+                <span>Your seats are reserved while you complete checkout.</span>
               </div>
               <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', lineHeight: 1.4 }}>
                 Tickets are non-transferable. Cancellation is available up to {selectedShow?.cancellation_cutoff_hours ?? 2} hours before the show.

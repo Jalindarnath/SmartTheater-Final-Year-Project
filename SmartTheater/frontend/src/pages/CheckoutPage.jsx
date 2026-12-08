@@ -5,7 +5,6 @@ import { useBooking } from '../contexts/BookingContext';
 import { api } from '../services/api';
 import { loadRazorpayCheckout } from '../utils/razorpay';
 import BookingStepper from '../components/BookingStepper';
-import HoldExpiredPage from './HoldExpiredPage';
 import {
   formatINR,
   formatISTDate,
@@ -13,7 +12,6 @@ import {
   formatDuration,
 } from '../utils/formatters';
 import {
-  Clock,
   ShieldCheck,
   Lock,
   CreditCard,
@@ -37,9 +35,6 @@ export default function CheckoutPage() {
     selectedShow,
     selectedSeats,
     activeLock,
-    formattedTimer,
-    holdSecondsRemaining,
-    holdExpired,
     markHoldPromotedToOrder,
     releaseActiveLock,
     clearBooking,
@@ -78,11 +73,6 @@ export default function CheckoutPage() {
         </div>
       </div>
     );
-  }
-
-  // Expired 10-minute Redis hold before payment completed
-  if ((holdExpired || holdSecondsRemaining <= 0) && !paymentOrder && !flaggedRefundMsg && !paymentFailedMsg) {
-    return <HoldExpiredPage showId={selectedShow.id} />;
   }
 
   const seatsSummary = selectedSeats.map((s) => s.seat_label).join(', ');
@@ -246,7 +236,7 @@ export default function CheckoutPage() {
     <div style={{ paddingBottom: '80px' }}>
       <BookingStepper currentStep={3} />
 
-      {/* Header & Countdown */}
+      {/* Header */}
       <div
         className="container"
         style={{
@@ -273,30 +263,12 @@ export default function CheckoutPage() {
             }}
           >
             <ArrowLeft size={15} />
-            <span>Change seats (releases current hold)</span>
+            <span>Change seats</span>
           </button>
           <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '6px' }}>One last step to movie night.</h1>
           <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-            Review your details and pay securely. Your seats ({seatsSummary}) are reserved.
+            Review your details and pay securely for seats {seatsSummary}.
           </p>
-        </div>
-
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: holdSecondsRemaining <= 60 ? 'var(--danger-soft)' : 'var(--warning-soft)',
-            border: `1px solid ${holdSecondsRemaining <= 60 ? 'var(--danger-border)' : 'var(--warning-border)'}`,
-            color: holdSecondsRemaining <= 60 ? 'var(--danger-text)' : 'var(--warning-text)',
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '0.86rem',
-            fontWeight: 600,
-          }}
-        >
-          <Clock size={16} />
-          <span>Seats held for {formattedTimer()}</span>
         </div>
       </div>
 
