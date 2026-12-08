@@ -1,4 +1,4 @@
-// API Client service for SmartTheater Review 4 Prototype
+// API Client service for SmartTheater
 const BASE_URL = '/api';
 
 async function handleResponse(response) {

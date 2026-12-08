@@ -350,7 +350,7 @@ export default function SeatSelectionPage() {
           </form>
 
           <div className="demo-reservation-banner">
-            <strong>Academic Review Prototype</strong>
+            <strong>Demo Reservation Mode</strong>
             <div>Instant atomic reservation in persistent SQLite. No real payment charge applied.</div>
           </div>
         </div>

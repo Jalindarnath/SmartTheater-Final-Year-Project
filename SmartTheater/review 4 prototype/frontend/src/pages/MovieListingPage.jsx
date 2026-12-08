@@ -55,7 +55,7 @@ export default function MovieListingPage() {
         <div className="hero-content">
           <div className="hero-pill">
             <Film size={14} />
-            <span>SmartTheater Project Architecture • Review 4</span>
+            <span>Intelligent Cinema Platform</span>
           </div>
           <h1 className="hero-title">Intelligent Cinema Experience & Support Automation</h1>
           <p className="hero-desc">

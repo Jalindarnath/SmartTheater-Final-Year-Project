@@ -31,6 +31,7 @@ from app.schemas import (
 from app.api.dependencies import get_current_user, get_optional_user, require_staff
 from app.ml import predict as ml_predict
 from app.services.routing_service import determine_routing
+from app.services.gemini_service import analyze_ticket_with_gemini
 
 router = APIRouter(prefix="/support-tickets", tags=["Support Tickets"])
 
@@ -171,13 +172,10 @@ def submit_ticket(
         description=payload.description,
     )
 
-    # ── Sentiment (rule-based fallback) ────────────────────────
-    sentiment = _simple_sentiment(payload.description)
-
-    # ── AI summary (rule-based fallback) ──────────────────────
-    ai_summary = _build_ai_summary(
-        payload.subject, payload.description, predicted_category or ""
-    )
+    # ── Gemini API Sentiment & Summary ────────────────────────
+    gemini_result = analyze_ticket_with_gemini(payload.subject, payload.description)
+    sentiment = gemini_result.get("sentiment", "Neutral")
+    ai_summary = gemini_result.get("summary", "")
 
     # ── Create ticket ──────────────────────────────────────────
     customer_name = payload.customer_name

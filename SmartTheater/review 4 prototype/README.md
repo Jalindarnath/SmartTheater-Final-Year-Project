@@ -32,12 +32,11 @@ This prototype is a lightweight, fully functional demonstration created specific
 | :--- | :--- | :--- | :--- |
 | **Frontend Framework** | React + Vite | React 19 / Vite 8 | Ultra-fast Hot Module Replacement (HMR), component-driven UI, zero build bloat. |
 | **Routing** | React Router DOM | v7 | Declarative multi-page routing (`/`, `/seats/:showId`, `/confirmation/:id`, `/support`, `/admin`). |
-| **Styling** | Modern Vanilla CSS | CSS3 Variables | Cinema dark palette (`#0a0e17`), glassmorphism, responsive flex/grid layouts without Tailwind dependencies. |
-| **Icons** | Lucide React | v1.16 | Lightweight SVG iconography for cinema, seats, badges, and status cues. |
-| **Backend Runtime** | Node.js | v22.14.0 | High performance, non-blocking asynchronous event loop with native modern JavaScript support. |
-| **Web Server** | Express.js | v4.21 | Minimalist, predictable REST API design with modular routing and controllers. |
-| **Database** | Native SQLite (`node:sqlite`) | Built-in (Node 22) | Zero external native compilation binary dependencies on Windows; ACID-compliant WAL persistence. |
-| **Classification Engine** | Explainable Rule-Based NLP | Modular Service | Explainable token matching with fallback scoring; easily swappable with ML models (Scikit-Learn/PyTorch). |
+| **Styling** | Modern Vanilla CSS | CSS3 Variables | Cinema dark palette (`#0a0e17`), glassmorphism, responsive flex/grid layouts. |
+| **Backend Framework** | Python FastAPI | v0.115 | High-performance asynchronous REST API with automatic OpenAPI documentation (`/docs`). |
+| **Database** | PostgreSQL / SQLite | PostgreSQL 15+ / SQLite | Production-grade relational database with SQLAlchemy ORM and atomic transactions. |
+| **AI / LLM Service** | Google Gemini API | Gemini 1.5 Flash | Real-time sentiment analysis (`Positive`, `Neutral`, `Negative`) and executive issue summarization. |
+| **Triage Classifier** | Explainable Rule-Based NLP | Modular Python Service | Token-level feature extraction, priority heuristics, and automated team routing. |
 
 ---
 
@@ -46,26 +45,27 @@ This prototype is a lightweight, fully functional demonstration created specific
 ```
 review 4 prototype/
 ├── backend/
-│   ├── controllers/
-│   │   ├── bookingController.js    # Validates input, coordinates atomic booking, returns ticket
-│   │   ├── movieController.js      # Serves movie catalogue and associated shows
-│   │   ├── showController.js       # Serves show-specific seating grid & metadata
-│   │   └── ticketController.js     # Validates, classifies, saves, and updates support tickets
-│   ├── database/
-│   │   ├── db.js                   # Node:sqlite connection manager with WAL mode enabled
-│   │   ├── seed.js                 # Idempotent database schema migration and sample data
-│   │   └── smarttheater_review4.db # Persistent SQLite binary storage file
-│   ├── routes/
-│   │   ├── bookingRoutes.js        # POST /api/bookings, GET /api/bookings/:id
-│   │   ├── movieRoutes.js          # GET /api/movies, GET /api/movies/:id
-│   │   ├── showRoutes.js           # GET /api/shows/:showId/seats
-│   │   └── ticketRoutes.js         # POST /api/tickets, GET /api/tickets, PATCH /api/tickets/:id
-│   ├── services/
-│   │   ├── bookingService.js       # Transactional seat locking and pricing computation
-│   │   └── triageService.js        # Rule-based text tokenization, scoring, and routing
-│   ├── package.json
-│   └── server.js                   # Main Express application entry point (Port 5000)
+│   ├── main.py                     # FastAPI application entry point with REST endpoints
+│   ├── database.py                 # SQLAlchemy engine supporting PostgreSQL & SQLite fallback
+│   ├── models.py                   # ORM models for Movies, Shows, Seats, Bookings, SupportTickets
+│   ├── gemini_service.py           # Google Gemini API integration for Sentiment & Summarization
+│   ├── triage_service.py           # Rule-based NLP classifier matching categories & routing teams
+│   ├── seed_data.py                # Idempotent database initialization & cinema catalogue seeder
+│   └── requirements.txt            # FastAPI, Uvicorn, SQLAlchemy, Psycopg2-binary, Requests
 ├── frontend/
+│   ├── public/images/              # Movie poster assets (Last Orbit, Velocity, Kyoto, Wild Within)
+│   ├── src/
+│   │   ├── components/             # Reusable UI components (Navbar, Footer, BookingStepper)
+│   │   ├── pages/                  # MovieListing, SeatSelection, BookingConfirmation, Support, Admin
+│   │   ├── services/api.js         # API client communicating with FastAPI backend
+│   │   └── styles/index.css        # Cinema dark theme design tokens
+│   ├── package.json
+│   └── vite.config.js              # Vite server with API proxy to port 5000
+├── test_e2e.js                     # 8-step automated regression verification script
+├── .env.example
+├── .gitignore
+└── README.md
+```
 │   ├── public/
 │   │   └── images/                 # Movie poster assets (Last Orbit, Velocity, Kyoto, Wild Within)
 │   ├── src/
@@ -98,10 +98,11 @@ review 4 prototype/
 
 ## 4. Prerequisites
 
-- **Operating System:** Windows 10 / 11 (tested and optimized for PowerShell & CMD)
-- **Node.js:** v18.0.0 or higher (Node **v22+** recommended for built-in native SQLite)
-- **NPM:** v9.0.0 or higher
-- **Web Browser:** Google Chrome, Microsoft Edge, or Mozilla Firefox
+- **Operating System:** Windows 10 / 11
+- **Python:** v3.10+ (Python 3.13 tested) with `pip`
+- **Node.js:** v18.0.0 or higher with `npm`
+- **Database:** PostgreSQL (optional local database, fallback to SQLite is automatic)
+- **API Key (Optional):** Google Gemini API Key (`GEMINI_API_KEY`) for live AI Sentiment Analysis & Summarization
 
 ---
 
@@ -109,23 +110,26 @@ review 4 prototype/
 
 Open two separate Windows PowerShell or Command Prompt terminals.
 
-### Terminal 1: Start Backend Server
+### Terminal 1: Start Python FastAPI Backend (Port 5000)
 ```powershell
 # Navigate into the prototype backend folder
 cd "c:\Users\HP\OneDrive\Documents\JP\Engineering\Final Year Project\SmartTheater Final Year Project\review 4 prototype\backend"
 
-# Install backend dependencies (express, cors, dotenv)
-npm install
+# (Optional) Set your PostgreSQL connection string & Gemini API key:
+# $env:DATABASE_URL="postgresql://postgres:password@localhost:5432/smarttheater"
+# $env:GEMINI_API_KEY="AIzaSy..."
 
-# Start the server (automatically initializes and seeds the SQLite database)
-node server.js
+# Start the FastAPI server (auto-seeds database on startup)
+python main.py
 ```
 *Output will confirm:*
 ```
-🎬 SmartTheater Review 4 Prototype Backend Running
-📡 URL: http://localhost:5000
-🩺 Health: http://localhost:5000/api/health
+[DB] Connected to Database
+[SEED] Initializing sample Movies, Shows, Seats, and Tickets...
+INFO: Uvicorn running on http://127.0.0.1:5000 (Press CTRL+C to quit)
 ```
+
+Interactive API documentation is available at: **`http://localhost:5000/docs`**
 
 ### Terminal 2: Start Frontend Application
 ```powershell
