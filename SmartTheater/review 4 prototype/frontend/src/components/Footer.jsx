@@ -6,7 +6,7 @@ export default function Footer() {
     <footer className="site-footer">
       <div className="footer-container">
         <div>
-          <strong style={{ color: '#f8fafc' }}>SmartTheater</strong> — Review 4 Academic Prototype
+          <strong style={{ color: '#f8fafc' }}>SmartTheater</strong> — Cinema Booking & Support System
           <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
             Intelligent Movie Booking & Automated Support Ticket Triage and Routing System
           </div>

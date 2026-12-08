@@ -1,8 +1,8 @@
 {
-  "name": "smarttheater-review4-frontend",
+  "name": "smarttheater-prototype-frontend",
   "private": true,
   "version": "1.0.0",
-  "description": "SmartTheater Review 4 Academic Prototype Frontend",
+  "description": "SmartTheater Prototype Frontend",
   "type": "module",
   "scripts": {
     "dev": "vite",

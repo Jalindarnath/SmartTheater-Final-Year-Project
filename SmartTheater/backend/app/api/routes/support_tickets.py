@@ -34,7 +34,11 @@ from app.schemas import (
 from app.api.dependencies import get_current_user, get_optional_user, require_staff
 from app.ml import predict as ml_predict
 from app.services.routing_service import determine_routing
+<<<<<<< HEAD
+from app.services.gemini_service import analyze_ticket_with_gemini
+=======
 from app.utils.pagination import paginate_query
+>>>>>>> ef01bcd8b9d3306d3ede30cb257f0636be9adeae
 
 router = APIRouter(prefix="/support-tickets", tags=["Support Tickets"])
 
@@ -204,6 +208,14 @@ def submit_ticket(
         description=payload.description,
     )
 
+<<<<<<< HEAD
+    # ── Gemini API Sentiment & Summary ────────────────────────
+    gemini_result = analyze_ticket_with_gemini(payload.subject, payload.description)
+    sentiment = gemini_result.get("sentiment", "Neutral")
+    ai_summary = gemini_result.get("summary", "")
+
+    # ── Create ticket ──────────────────────────────────────────
+=======
     now = datetime.now(timezone.utc)
     sla_due_at = now + timedelta(hours=routing["sla_hours"])
     sentiment = _simple_sentiment(payload.description)
@@ -211,6 +223,7 @@ def submit_ticket(
     masked_text = _mask_pii(payload.description)
     entities = _extract_entities(payload.description, payload.related_booking_ref)
 
+>>>>>>> ef01bcd8b9d3306d3ede30cb257f0636be9adeae
     customer_name = payload.customer_name
     customer_email = payload.customer_email
     if current_user:

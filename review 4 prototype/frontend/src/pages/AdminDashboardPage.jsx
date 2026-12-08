@@ -308,6 +308,18 @@ export default function AdminDashboardPage() {
                                   Matched Tokens: <code style={{ color: '#fcd34d' }}>{ticket.matched_keywords}</code>
                                 </div>
                               )}
+
+                              {ticket.sentiment && (
+                                <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: '#cbd5e1' }}>
+                                  AI Sentiment: <strong style={{ color: ticket.sentiment === 'Negative' ? '#f87171' : ticket.sentiment === 'Positive' ? '#4ade80' : '#fcd34d' }}>{ticket.sentiment}</strong>
+                                </div>
+                              )}
+
+                              {ticket.ai_summary && (
+                                <div style={{ marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)', fontSize: '0.8rem', color: '#93c5fd' }}>
+                                  <strong>AI Summary:</strong> {ticket.ai_summary}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>

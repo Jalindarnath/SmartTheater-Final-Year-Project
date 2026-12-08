@@ -17,7 +17,7 @@ export default function SupportTicketPage() {
   const [error, setError] = useState(null);
   const [triageResult, setTriageResult] = useState(null);
 
-  // Quick preset test scenarios for Review presentation
+  // Quick preset test scenarios
   const demoScenarios = [
     {
       label: 'Payment Deducted',
@@ -109,7 +109,7 @@ export default function SupportTicketPage() {
           <div className="quick-scenarios-box">
             <div className="quick-scenarios-title">
               <Sparkles size={14} color="#818cf8" />
-              <span>Review 4 Demo Presets (1-Click Test Scenarios)</span>
+              <span>Quick Test Presets (1-Click Scenarios)</span>
             </div>
             <div className="scenario-buttons">
               {demoScenarios.map((sc, i) => (
@@ -264,6 +264,17 @@ export default function SupportTicketPage() {
                     {triageResult.confidence_score ? `${Math.round(triageResult.confidence_score * 100)}%` : '85%'}
                   </div>
                 </div>
+
+                {triageResult.sentiment && (
+                  <div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                      AI Sentiment (Gemini)
+                    </div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: triageResult.sentiment === 'Negative' ? '#f87171' : triageResult.sentiment === 'Positive' ? '#4ade80' : '#cbd5e1', marginTop: '0.25rem' }}>
+                      ● {triageResult.sentiment}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Explainable Decision Box */}
@@ -275,6 +286,17 @@ export default function SupportTicketPage() {
                 {triageResult.matched_keywords && (
                   <div style={{ marginTop: '0.4rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     Trigger tokens: <code style={{ color: '#fcd34d' }}>{triageResult.matched_keywords}</code>
+                  </div>
+                )}
+
+                {triageResult.ai_summary && (
+                  <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                    <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: '0.25rem' }}>
+                      AI Issue Summary (Gemini):
+                    </div>
+                    <div style={{ color: '#e2e8f0', fontSize: '0.85rem' }}>
+                      {triageResult.ai_summary}
+                    </div>
                   </div>
                 )}
               </div>
@@ -304,7 +326,7 @@ export default function SupportTicketPage() {
                 Awaiting Ticket Submission
               </h3>
               <p style={{ fontSize: '0.88rem', lineHeight: 1.6, maxWidth: '360px', margin: '0 auto' }}>
-                Fill out the form or click any Review 4 Demo Preset on the left to see the backend triage engine inspect and categorize the ticket in real time.
+                Fill out the form or click any Quick Test Preset on the left to see the backend triage engine inspect and categorize the ticket in real time.
               </p>
             </div>
           )}
