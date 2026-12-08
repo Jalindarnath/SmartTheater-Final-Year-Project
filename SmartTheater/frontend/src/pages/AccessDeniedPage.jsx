@@ -49,3 +49,4 @@ export default function AccessDeniedPage({ requiredRoles = [], currentRole = nul
     </div>
   );
 }
+
