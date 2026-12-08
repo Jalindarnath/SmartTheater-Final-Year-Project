@@ -1,85 +1,160 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { api } from '../services/api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { api, getStoredToken, setStoredToken, setUnauthorizedHandler } from '../services/api';
+import { ROLES } from '../utils/formatters';
 
 const AuthContext = createContext(null);
 
-export const DEMO_USERS = {
-  customer: {
-    email: 'arjun.shah@gmail.com',
-    password: 'Demo@1234',
-    name: 'Arjun Shah',
-    role: 'customer',
-    initials: 'AS',
-  },
-  staff: {
-    email: 'meera.nair@smarttheater.in',
-    password: 'Staff@1234',
-    name: 'Meera Nair',
-    role: 'staff',
-    title: 'Customer Experience Lead',
-    initials: 'MN',
-  },
-  admin: {
-    email: 'priya.mehta@smarttheater.in',
-    password: 'Admin@1234',
-    name: 'Priya Mehta',
-    role: 'admin',
-    title: 'Platform Administrator',
-    initials: 'PM',
-  },
-};
+export const DEV_PERSONAS = import.meta.env.DEV
+  ? {
+      customer: {
+        email: 'arjun.shah@gmail.com',
+        password: 'Demo@1234',
+        name: 'Arjun Shah',
+        role: ROLES.CUSTOMER,
+      },
+      staff: {
+        email: 'meera.nair@smarttheater.in',
+        password: 'Staff@1234',
+        name: 'Meera Nair',
+        role: ROLES.SUPPORT_STAFF,
+      },
+      admin: {
+        email: 'priya.mehta@smarttheater.in',
+        password: 'Admin@1234',
+        name: 'Priya Mehta',
+        role: ROLES.ADMINISTRATOR,
+      },
+    }
+  : null;
+
+export function getInitials(fullName) {
+  if (!fullName) return 'ST';
+  const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function normalizeUser(raw) {
+  if (!raw) return null;
+  const id = raw.id || raw.user_id;
+  const full_name = raw.full_name || raw.name || 'User';
+  return {
+    ...raw,
+    id,
+    user_id: id,
+    full_name,
+    role: raw.role,
+    initials: getInitials(full_name),
+  };
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('smarttheater_token'));
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState(() => getStoredToken());
+  const [loading, setLoading] = useState(Boolean(getStoredToken()));
 
-  // Switch to a demo persona with auto-login
-  const switchPersona = async (personaKey) => {
-    const persona = DEMO_USERS[personaKey];
-    if (!persona) return;
+  const clearSession = useCallback(() => {
+    setStoredToken(null);
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [clearSession]);
+
+  useEffect(() => {
+    let active = true;
+    const initAuth = async () => {
+      const existing = getStoredToken();
+      if (!existing) {
+        if (active) setLoading(false);
+        return;
+      }
+      try {
+        const me = await api.getMe();
+        if (active) {
+          setToken(existing);
+          setUser(normalizeUser(me));
+        }
+      } catch {
+        if (active) {
+          clearSession();
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    initAuth();
+    return () => {
+      active = false;
+    };
+  }, [clearSession]);
+
+  const login = async (email, password) => {
+    const res = await api.login(email, password);
+    setStoredToken(res.access_token);
+    setToken(res.access_token);
+    const normalized = normalizeUser(res.user || res);
+    setUser(normalized);
+    return normalized;
+  };
+
+  const register = async (payload) => {
+    const res = await api.register(payload);
+    setStoredToken(res.access_token);
+    setToken(res.access_token);
+    const normalized = normalizeUser(res.user || res);
+    setUser(normalized);
+    return normalized;
+  };
+
+  const logout = async () => {
     try {
-      const res = await api.login(persona.email, persona.password);
-      localStorage.setItem('smarttheater_token', res.access_token);
-      localStorage.setItem('smarttheater_persona', personaKey);
-      setToken(res.access_token);
-      setUser({
-        ...res.user,
-        initials: persona.initials,
-        title: persona.title,
-      });
-    } catch (err) {
-      console.error('Failed to log in as persona:', err);
-      // Fallback local mock user so UI never breaks even if offline
-      setUser({
-        id: personaKey,
-        full_name: persona.name,
-        email: persona.email,
-        role: persona.role,
-        initials: persona.initials,
-        title: persona.title,
-      });
+      if (getStoredToken()) {
+        await api.logout();
+      }
+    } catch {
+      // Ignore network/expired token during sign out
+    } finally {
+      clearSession();
     }
   };
 
-  useEffect(() => {
-    const initAuth = async () => {
-      const savedPersona = localStorage.getItem('smarttheater_persona') || 'customer';
-      await switchPersona(savedPersona);
-      setLoading(false);
-    };
-    initAuth();
-  }, []);
-
-  const logout = () => {
-    localStorage.removeItem('smarttheater_token');
-    localStorage.removeItem('smarttheater_persona');
-    setToken(null);
-    setUser(null);
+  const refreshUser = async () => {
+    const me = await api.getMe();
+    const normalized = normalizeUser(me);
+    setUser(normalized);
+    return normalized;
   };
 
+  const switchPersona = import.meta.env.DEV
+    ? async (personaKey) => {
+        const persona = DEV_PERSONAS?.[personaKey];
+        if (!persona) return null;
+        return login(persona.email, persona.password);
+      }
+    : undefined;
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, switchPersona, logout, DEMO_USERS }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        isAuthenticated: Boolean(user && token),
+        login,
+        register,
+        logout,
+        refreshUser,
+        clearSession,
+        switchPersona,
+        DEV_PERSONAS,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

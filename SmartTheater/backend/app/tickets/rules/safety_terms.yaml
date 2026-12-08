@@ -1,0 +1,54 @@
+version: 11
+confidence_threshold: 0.75
+safety_patterns:
+- \bfire alarm\b
+- \b(?:aag|fire)\s+(?:lag|in|near|at|inside|broke)\b
+- \bif there is a fire\b
+- \bsmoke\s+(?:coming|near|from|in|inside|at)\b
+- \b(?:dhuan|dhhuan)\b
+- \bburning smell\b
+- \bsparks?\s+(?:were\s+|are\s+)?(?:coming|from|near|out)\b
+- \bshort circuit\b
+- \bgas\s+(?:leak|smell)\b
+- \b(?:injured|bleeding|fainted|collapsed|behosh|chest pain|crushed)\b
+- \bneed\s+(?:a\s+doctor|medical\s+help|mdeical\s+help)\b
+- \b(?:getting\s+hurt|geting\s+crushed|getting\s+crushed|fight\s+broke\s+out|stampede)\b
+- \b(?:emergency\s+exit|exit\s+door|exit\s+corridor)\b.{0,40}\b(?:locked|blocked)\b
+- \bexit\s+(?:blocked|locked)\b
+- \b(?:harassed|harased|harassment)\b
+- \bsuspicious\s+(?:unattended\s+)?bag\b
+- \bchild\s+(?:is\s+)?missing\b
+- \bhanging\s+loose\b
+- \bmay\s+fall\s+on\s+the\s+audience\b
+ignore_patterns:
+- \bfire\s+safety\s+certificate\b
+- \bbook\s+seats?\s+near\s+the\s+emergency\s+exit\b
+- \bsmoke\s+effect\b
+- \bfirst\s+aid\s+kit\s+info\b
+- \bexit\s+board\b
+- \bpolicy\s+on\s+outside\s+food\b
+priority_sla_hours:
+  Payment:
+    priority: P2-HIGH
+    sla_minutes: 60
+  Booking:
+    priority: P2-HIGH
+    sla_minutes: 60
+  Refund:
+    priority: P2-HIGH
+    sla_minutes: 60
+  Seating:
+    priority: P3-MEDIUM
+    sla_minutes: 240
+  Technical Issues:
+    priority: P3-MEDIUM
+    sla_minutes: 240
+  Discounts:
+    priority: P4-LOW
+    sla_minutes: 1440
+  Manual_Triage:
+    priority: P3-MEDIUM
+    sla_minutes: 240
+  P1-CRITICAL:
+    priority: P1-CRITICAL
+    sla_minutes: 5

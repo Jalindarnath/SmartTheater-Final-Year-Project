@@ -1,625 +1,621 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import React, { useEffect, useState, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../services/api';
+import {
+  formatINR,
+  formatISTDate,
+  formatISTDateTime,
+  formatISTTime,
+  isWithinCancellationCutoff,
+} from '../utils/formatters';
 import {
   CheckCircle2,
-  Download,
-  MapPin,
+  Ticket,
   Clock,
-  Smartphone,
-  ShieldCheck,
   Headphones,
   ArrowUpRight,
   AlertCircle,
-  X
+  X,
+  QrCode,
+  RefreshCw,
 } from 'lucide-react';
+
+function renderRefundBadgeText(refundReq) {
+  if (!refundReq) return null;
+  if (refundReq.status === 'Approved') {
+    return `Refund approved · ${formatINR(refundReq.amount, { alwaysShowPaise: true })}`;
+  }
+  if (refundReq.status === 'Rejected') {
+    return `Refund request rejected · ${formatINR(refundReq.amount, { alwaysShowPaise: true })}`;
+  }
+  return `Refund request pending staff approval · ${formatINR(refundReq.amount, { alwaysShowPaise: true })}`;
+}
 
 export default function MyBookingsPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState('upcoming');
-  const [showCancelModal, setShowCancelModal] = useState(false);
-  const [isCancelled, setIsCancelled] = useState(false);
+  const [page, setPage] = useState(1);
+  const [bookings, setBookings] = useState([]);
+  const [totalBookings, setTotalBookings] = useState(0);
+  const [tabCounts, setTabCounts] = useState({ upcoming: 0, past: 0, cancelled: 0 });
 
-  const customerEmail = user?.email || 'arjun.shah@gmail.com';
+  const [refunds, setRefunds] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  const handleConfirmCancel = () => {
-    setIsCancelled(true);
-    setShowCancelModal(false);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelBanner, setCancelBanner] = useState('');
+
+  const [qrModalBooking, setQrModalBooking] = useState(null);
+  const [qrTicket, setQrTicket] = useState(null);
+  const [qrLoading, setQrLoading] = useState(false);
+
+  const loadBookingsAndRefunds = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const [activeRes, upMeta, pastMeta, cancelMeta, refundsRes] = await Promise.all([
+        api.getMyBookings({ filter: activeTab, page, page_size: 10 }),
+        api.getMyBookings({ filter: 'upcoming', page: 1, page_size: 1 }),
+        api.getMyBookings({ filter: 'past', page: 1, page_size: 1 }),
+        api.getMyBookings({ filter: 'cancelled', page: 1, page_size: 1 }),
+        api.getMyRefundRequests({ page: 1, page_size: 20 }),
+      ]);
+
+      setBookings(Array.isArray(activeRes.items) ? activeRes.items : []);
+      setTotalBookings(activeRes.total || 0);
+      setTabCounts({
+        upcoming: upMeta.total || 0,
+        past: pastMeta.total || 0,
+        cancelled: cancelMeta.total || 0,
+      });
+      setRefunds(Array.isArray(refundsRes.items) ? refundsRes.items : []);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to load bookings.');
+      setBookings([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeTab, page]);
+
+  useEffect(() => {
+    loadBookingsAndRefunds();
+  }, [loadBookingsAndRefunds]);
+
+  const handleOpenQrModal = async (booking) => {
+    setQrModalBooking(booking);
+    setQrTicket(null);
+    setQrLoading(true);
+    try {
+      const tkt = await api.getBookingTicket(booking.id);
+      setQrTicket(tkt);
+    } catch (err) {
+      setErrorMessage(err.message || 'Unable to load e-ticket QR.');
+      setQrModalBooking(null);
+    } finally {
+      setQrLoading(false);
+    }
   };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    setErrorMessage('');
+    setCancelBanner('');
+    try {
+      const res = await api.cancelBooking(cancelTarget.id);
+      setCancelTarget(null);
+      setCancelBanner(
+        res.cancellation_message ||
+          (res.refund_request
+            ? 'Booking cancelled. Refund request is pending staff approval.'
+            : 'Booking cancelled.')
+      );
+      setActiveTab('cancelled');
+      setPage(1);
+      await loadBookingsAndRefunds();
+    } catch (err) {
+      setCancelTarget(null);
+      setErrorMessage(err.message || 'Cancellation failed.');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(totalBookings / 10));
 
   return (
     <div style={{ paddingBottom: '80px' }}>
-      {/* ── HEADER SECTION ── */}
+      {/* Header */}
       <div className="container" style={{ marginTop: '32px', marginBottom: '24px' }}>
-        <div style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '20px',
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '16px',
+            marginBottom: '20px',
+          }}
+        >
           <div>
-            <div style={{
-              color: 'var(--teal-primary)',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              marginBottom: '4px',
-            }}>
+            <div
+              style={{
+                color: 'var(--teal-primary)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                marginBottom: '4px',
+              }}
+            >
               YOUR CINEMA JOURNEY
             </div>
-            <h1 style={{ fontSize: '2.5rem', fontWeight: 800, marginBottom: '6px' }}>
-              My bookings
-            </h1>
+            <h1 style={{ fontSize: '2.35rem', fontWeight: 800, marginBottom: '6px' }}>My bookings</h1>
             <p style={{ fontSize: '0.94rem', color: 'var(--text-muted)' }}>
-              Your tickets, your plans, your next great story.
+              View your digital tickets, cancellation window, and live refund approval statuses.
             </p>
           </div>
 
-          <button
-            onClick={() => navigate('/movies')}
-            className="btn-navy"
-            style={{ padding: '10px 20px', fontSize: '0.88rem' }}
-          >
-            <ArrowUpRight size={16} />
-            <span>Explore movies</span>
-          </button>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" onClick={loadBookingsAndRefunds} className="btn-outline" style={{ padding: '9px 14px', fontSize: '0.86rem' }}>
+              <RefreshCw size={15} />
+              <span>Refresh</span>
+            </button>
+            <button type="button" onClick={() => navigate('/movies')} className="btn-navy" style={{ padding: '10px 20px', fontSize: '0.88rem' }}>
+              <ArrowUpRight size={16} />
+              <span>Explore movies</span>
+            </button>
+          </div>
         </div>
 
-        {/* Green Success Banner from PDF */}
-        {!isCancelled && (
-          <div style={{
-            background: 'var(--success-soft)',
-            border: '1px solid var(--success-border)',
-            borderRadius: 'var(--radius-md)',
-            padding: '14px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            color: 'var(--success-text)',
-            fontSize: '0.88rem',
-            marginBottom: '24px',
-          }}>
-            <CheckCircle2 size={18} color="var(--success-text)" />
-            <div>
-              <strong>Booking confirmed. You're going to the movies!</strong>{' '}
-              <span>A ticket has been sent to {customerEmail}.</span>
-            </div>
+        {cancelBanner && (
+          <div
+            role="status"
+            style={{
+              background: 'var(--warning-soft)',
+              border: '1px solid var(--warning-border)',
+              borderRadius: 'var(--radius-md)',
+              padding: '14px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              color: 'var(--warning-text)',
+              fontSize: '0.9rem',
+              marginBottom: '20px',
+            }}
+          >
+            <Clock size={18} />
+            <span>{cancelBanner}</span>
           </div>
         )}
 
-        {isCancelled && (
-          <div style={{
-            background: 'var(--danger-soft)',
-            border: '1px solid var(--danger-border)',
-            borderRadius: 'var(--radius-md)',
-            padding: '14px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            color: 'var(--danger-text)',
-            fontSize: '0.88rem',
-            marginBottom: '24px',
-          }}>
-            <AlertCircle size={18} color="var(--danger-text)" />
-            <div>
-              <strong>Booking cancelled.</strong>{' '}
-              <span>Refund of ₹640.00 initiated to original UPI ID (arjun.shah@okhdfcbank). Expected within 5–7 business days.</span>
-            </div>
+        {errorMessage && (
+          <div
+            role="alert"
+            style={{
+              background: 'var(--danger-soft)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-md)',
+              padding: '14px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              color: 'var(--danger-text)',
+              fontSize: '0.9rem',
+              marginBottom: '20px',
+            }}
+          >
+            <AlertCircle size={18} />
+            <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Tabs: Upcoming (1), Past bookings (2), Cancelled (1) */}
-        <div style={{ display: 'flex', gap: '10px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '14px' }}>
-          <button
-            onClick={() => setActiveTab('upcoming')}
-            style={{
-              padding: '7px 16px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '0.86rem',
-              fontWeight: activeTab === 'upcoming' ? 700 : 500,
-              background: activeTab === 'upcoming' ? '#f59e0b' : 'transparent',
-              color: activeTab === 'upcoming' ? '#0f172a' : 'var(--text-muted)',
-              transition: 'all 0.2s',
-            }}
-          >
-            Upcoming ({isCancelled ? 0 : 1})
-          </button>
-
-          <button
-            onClick={() => setActiveTab('past')}
-            style={{
-              padding: '7px 16px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '0.86rem',
-              fontWeight: activeTab === 'past' ? 700 : 500,
-              background: activeTab === 'past' ? 'var(--btn-navy-bg)' : 'transparent',
-              color: activeTab === 'past' ? '#ffffff' : 'var(--text-muted)',
-              transition: 'all 0.2s',
-            }}
-          >
-            Past bookings (2)
-          </button>
-
-          <button
-            onClick={() => setActiveTab('cancelled')}
-            style={{
-              padding: '7px 16px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '0.86rem',
-              fontWeight: activeTab === 'cancelled' ? 700 : 500,
-              background: activeTab === 'cancelled' ? 'var(--btn-navy-bg)' : 'transparent',
-              color: activeTab === 'cancelled' ? '#ffffff' : 'var(--text-muted)',
-              transition: 'all 0.2s',
-            }}
-          >
-            Cancelled ({isCancelled ? 2 : 1})
-          </button>
+        {/* Filter Tabs */}
+        <div style={{ display: 'flex', gap: '10px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '14px', flexWrap: 'wrap' }}>
+          {[
+            { key: 'upcoming', label: `Upcoming (${tabCounts.upcoming})` },
+            { key: 'past', label: `Past bookings (${tabCounts.past})` },
+            { key: 'cancelled', label: `Cancelled (${tabCounts.cancelled})` },
+          ].map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  setPage(1);
+                }}
+                style={{
+                  padding: '7px 16px',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: '0.86rem',
+                  fontWeight: active ? 700 : 500,
+                  background: active ? 'var(--btn-navy-bg)' : 'transparent',
+                  color: active ? '#ffffff' : 'var(--text-muted)',
+                  border: active ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* ── CURRENT BOOKINGS CONTENT WORKSPACE ── */}
+      {/* Main Content */}
       <div className="container">
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 380px',
-          gap: '32px',
-          alignItems: 'start',
-        }}>
-          {/* Left Column: Active Bookings */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '32px', alignItems: 'start' }}>
+          {/* Left: Bookings List */}
           <div>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '16px',
-            }}>
-              <div>
-                <h2 style={{ fontSize: '1.45rem', fontWeight: 800 }}>Current bookings</h2>
-                <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                  Your active ticket is ready. Review the details, scan at the entrance, or cancel before the deadline.
-                </p>
+            {loading ? (
+              <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                Loading bookings…
               </div>
-              <span style={{
-                background: 'var(--success-soft)',
-                color: 'var(--success-text)',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-full)',
-              }}>
-                {isCancelled ? '0 active tickets' : '1 active ticket'}
-              </span>
-            </div>
-
-            {!isCancelled ? (
-              <div className="card" style={{
-                borderRadius: 'var(--radius-xl)',
-                overflow: 'hidden',
-                marginBottom: '20px',
-              }}>
-                {/* Hero Banner Header of Ticket */}
-                <div style={{
-                  background: 'var(--bg-hero)',
-                  backgroundImage: `linear-gradient(to right, rgba(14, 23, 42, 0.96) 35%, rgba(14, 23, 42, 0.8) 70%, rgba(14, 23, 42, 0.45) 100%), url(/images/last_orbit.jpg)`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'right center',
-                  padding: '24px 28px',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '20px',
-                }}>
-                  <img
-                    src="/images/last_orbit.jpg"
-                    alt="The Last Orbit"
-                    style={{
-                      width: '64px',
-                      height: '84px',
-                      borderRadius: 'var(--radius-sm)',
-                      objectFit: 'cover',
-                    }}
-                  />
-                  <div>
-                    <div style={{ marginBottom: '6px' }}>
-                      <span style={{
-                        background: 'var(--success)',
-                        color: '#ffffff',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        letterSpacing: '0.04em',
-                        padding: '2px 8px',
-                        borderRadius: 'var(--radius-xs)',
-                      }}>
-                        CONFIRMED
-                      </span>
-                    </div>
-                    <h3 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#ffffff', marginBottom: '2px' }}>
-                      The Last Orbit
-                    </h3>
-                    <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: '4px' }}>
-                      English · IMAX 2D · U/A 13+
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                      Cinepolis · Nexus Shantiniketan Whitefield, Bengaluru
-                    </div>
-                  </div>
-                </div>
-
-                {/* Lower Section of Ticket: Details + QR Code */}
-                <div style={{
-                  padding: '28px',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 200px',
-                  gap: '24px',
-                  alignItems: 'center',
-                }}>
-                  {/* Details Grid */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '20px 24px',
-                  }}>
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)', letterSpacing: '0.05em' }}>
-                        DATE
-                      </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '2px' }}>
-                        Fri, 16 Oct 2026
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)', letterSpacing: '0.05em' }}>
-                        SHOWTIME
-                      </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '2px' }}>
-                        7:30 PM
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)', letterSpacing: '0.05em' }}>
-                        SCREEN
-                      </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '2px' }}>
-                        03 · IMAX
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)', letterSpacing: '0.05em' }}>
-                        SEATS
-                      </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--teal-primary)', marginTop: '2px' }}>
-                        H7, H8 · Premium
-                      </div>
-                    </div>
-
-                    <div style={{ gridColumn: 'span 2', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)' }}>
-                          BOOKING ID
-                        </div>
-                        <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                          ST-261016-0842
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          2 tickets · Paid via UPI
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                        ₹687.20
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* QR Code */}
-                  <div style={{
-                    textAlign: 'center',
-                    paddingLeft: '24px',
-                    borderLeft: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                  }}>
-                    <div style={{
-                      width: '120px',
-                      height: '120px',
-                      background: '#ffffff',
-                      padding: '6px',
-                      borderRadius: '8px',
-                      boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-                      marginBottom: '8px',
-                    }}>
-                      <svg viewBox="0 0 100 100" width="100%" height="100%">
-                        <rect width="100" height="100" fill="#ffffff" />
-                        <rect x="5" y="5" width="28" height="28" fill="#0f172a" rx="4" />
-                        <rect x="9" y="9" width="20" height="20" fill="#ffffff" rx="2" />
-                        <rect x="13" y="13" width="12" height="12" fill="#0f172a" rx="1" />
-                        <rect x="67" y="5" width="28" height="28" fill="#0f172a" rx="4" />
-                        <rect x="71" y="9" width="20" height="20" fill="#ffffff" rx="2" />
-                        <rect x="75" y="13" width="12" height="12" fill="#0f172a" rx="1" />
-                        <rect x="5" y="67" width="28" height="28" fill="#0f172a" rx="4" />
-                        <rect x="9" y="71" width="20" height="20" fill="#ffffff" rx="2" />
-                        <rect x="13" y="75" width="12" height="12" fill="#0f172a" rx="1" />
-                        <rect x="38" y="10" width="6" height="6" fill="#0f172a" />
-                        <rect x="48" y="10" width="10" height="6" fill="#0f172a" />
-                        <rect x="38" y="22" width="14" height="6" fill="#0f172a" />
-                        <rect x="56" y="22" width="6" height="6" fill="#0f172a" />
-                        <rect x="38" y="38" width="8" height="8" fill="#0f172a" />
-                        <rect x="50" y="38" width="12" height="6" fill="#0f172a" />
-                        <rect x="68" y="38" width="10" height="10" fill="#0f172a" />
-                        <rect x="84" y="38" width="6" height="6" fill="#0f172a" />
-                        <rect x="10" y="52" width="12" height="6" fill="#0f172a" />
-                        <rect x="38" y="50" width="6" height="12" fill="#0f172a" />
-                        <rect x="58" y="48" width="10" height="8" fill="#0f172a" />
-                        <rect x="74" y="52" width="8" height="6" fill="#0f172a" />
-                        <rect x="38" y="68" width="8" height="6" fill="#0f172a" />
-                        <rect x="50" y="68" width="6" height="10" fill="#0f172a" />
-                        <rect x="62" y="68" width="12" height="6" fill="#0f172a" />
-                        <rect x="78" y="68" width="12" height="8" fill="#0f172a" />
-                        <rect x="38" y="80" width="16" height="8" fill="#0f172a" />
-                        <rect x="70" y="80" width="10" height="8" fill="#0f172a" />
-                      </svg>
-                    </div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                      Scan at the entrance
-                    </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '8px', maxWidth: '140px' }}>
-                      One code admits 2 guests. Keep this ticket handy.
-                    </div>
-                    <span style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      background: 'var(--bg-secondary)',
-                      fontSize: '0.72rem',
-                      fontWeight: 600,
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius-sm)',
-                      color: 'var(--text-main)',
-                    }}>
-                      <Smartphone size={12} />
-                      <span>Digital ticket</span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Bottom Actions Row matching crop_my_bookings.png */}
-                <div style={{
-                  padding: '16px 28px',
-                  background: 'var(--bg-secondary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  borderTop: '1px solid var(--border-subtle)',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                }}>
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <button
-                      onClick={() => window.print()}
-                      className="btn-navy"
-                      style={{ padding: '8px 18px', fontSize: '0.86rem' }}
-                    >
-                      <Download size={15} />
-                      <span>Download ticket</span>
-                    </button>
-
-                    <button
-                      onClick={() => window.open('https://maps.google.com/?q=Cinepolis+Nexus+Shantiniketan', '_blank')}
-                      className="btn-outline"
-                      style={{ padding: '8px 16px', fontSize: '0.86rem' }}
-                    >
-                      <MapPin size={15} />
-                      <span>Get directions</span>
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={() => setShowCancelModal(true)}
-                    style={{
-                      color: 'var(--danger)',
-                      fontSize: '0.86rem',
-                      fontWeight: 600,
-                      padding: '8px 12px',
-                    }}
-                  >
-                    Cancel booking
-                  </button>
-                </div>
+            ) : bookings.length === 0 ? (
+              <div className="card" style={{ padding: '48px 24px', textAlign: 'center' }}>
+                <Ticket size={44} color="var(--text-dim)" style={{ margin: '0 auto 14px' }} />
+                <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '6px' }}>
+                  No {activeTab} bookings
+                </h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '18px' }}>
+                  {activeTab === 'upcoming'
+                    ? 'Ready for your next cinema visit? Pick a movie and reserve your seats.'
+                    : `No bookings found under "${activeTab}".`}
+                </p>
+                <Link to="/movies" className="btn-navy">
+                  Browse movies
+                </Link>
               </div>
             ) : (
-              <div className="card" style={{ padding: '48px', textAlign: 'center' }}>
-                <Ticket size={48} color="var(--text-dim)" style={{ margin: '0 auto 16px' }} />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '6px' }}>
-                  No active upcoming bookings
-                </h3>
-                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '20px' }}>
-                  Ready for your next movie night? Explore now showing blockbusters in IMAX & 4DX.
-                </p>
-                <button
-                  onClick={() => navigate('/movies')}
-                  className="btn-navy"
-                  style={{ padding: '10px 20px', fontSize: '0.9rem' }}
-                >
-                  Browse movies
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {bookings.map((bk) => {
+                  const seatList = (bk.items || []).map((i) => i.seat_label).join(', ');
+                  const canCancel =
+                    (bk.status === 'Confirmed' || bk.status === 'Pending') &&
+                    !isWithinCancellationCutoff(bk.show_datetime, 2);
+                  const refundText = renderRefundBadgeText(bk.refund_request);
+
+                  return (
+                    <div key={bk.id} className="card" style={{ borderRadius: 'var(--radius-xl)', overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          background: 'var(--bg-hero-gradient)',
+                          padding: '18px 24px',
+                          color: '#ffffff',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '12px',
+                        }}
+                      >
+                        <div>
+                          <span
+                            className="badge-pill"
+                            style={{
+                              marginBottom: '6px',
+                              background:
+                                bk.status === 'Confirmed'
+                                  ? 'var(--success)'
+                                  : bk.status === 'Cancelled'
+                                    ? 'var(--danger)'
+                                    : 'var(--warning)',
+                              color: '#ffffff',
+                            }}
+                          >
+                            {bk.status}
+                          </span>
+                          <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#ffffff' }}>
+                            {bk.movie_title || 'SmartTheater Screening'}
+                          </h3>
+                          <div style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
+                            {bk.theater_name || 'SmartTheater Cinema'} · Screen {String(bk.screen_number ?? 1).padStart(2, '0')}
+                          </div>
+                        </div>
+
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>REFERENCE</div>
+                          <div style={{ fontSize: '0.96rem', fontWeight: 700, color: '#ffffff' }}>{bk.reference}</div>
+                          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#5eead4' }}>
+                            {formatINR(bk.total_amount, { alwaysShowPaise: true })}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ padding: '20px 24px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px', marginBottom: '16px' }}>
+                          <div>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)' }}>SHOWTIME (IST)</div>
+                            <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                              {formatISTDate(bk.show_datetime)} · {formatISTTime(bk.show_datetime)}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)' }}>SEATS</div>
+                            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--teal-primary)' }}>
+                              {seatList || '—'} ({bk.items?.length || 0})
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)' }}>BOOKED ON</div>
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                              {formatISTDateTime(bk.created_at)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {refundText && (
+                          <div
+                            style={{
+                              padding: '10px 14px',
+                              borderRadius: 'var(--radius-md)',
+                              marginBottom: '14px',
+                              fontSize: '0.84rem',
+                              fontWeight: 600,
+                              background:
+                                bk.refund_request.status === 'Approved'
+                                  ? 'var(--success-soft)'
+                                  : bk.refund_request.status === 'Rejected'
+                                    ? 'var(--danger-soft)'
+                                    : 'var(--warning-soft)',
+                              border: `1px solid ${
+                                bk.refund_request.status === 'Approved'
+                                  ? 'var(--success-border)'
+                                  : bk.refund_request.status === 'Rejected'
+                                    ? 'var(--danger-border)'
+                                    : 'var(--warning-border)'
+                              }`,
+                              color:
+                                bk.refund_request.status === 'Approved'
+                                  ? 'var(--success-text)'
+                                  : bk.refund_request.status === 'Rejected'
+                                    ? 'var(--danger-text)'
+                                    : 'var(--warning-text)',
+                            }}
+                          >
+                            {refundText}
+                            {bk.refund_request.decided_at ? ` · Updated ${formatISTDateTime(bk.refund_request.decided_at)}` : ''}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          {bk.status === 'Confirmed' && (
+                            <>
+                              <button type="button" onClick={() => handleOpenQrModal(bk)} className="btn-navy" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
+                                <QrCode size={15} />
+                                <span>View e-ticket QR</span>
+                              </button>
+                              <Link to={`/booking/confirmation/${bk.id}`} className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
+                                Full receipt
+                              </Link>
+                            </>
+                          )}
+
+                          {(bk.status === 'Confirmed' || bk.status === 'Pending') && activeTab === 'upcoming' && (
+                            <button
+                              type="button"
+                              disabled={!canCancel}
+                              onClick={() => setCancelTarget(bk)}
+                              className="btn-outline"
+                              title={canCancel ? 'Cancel booking' : 'Cancellation closes 2 hours before showtime'}
+                              style={{
+                                padding: '8px 14px',
+                                fontSize: '0.84rem',
+                                borderColor: canCancel ? 'var(--danger-border)' : 'var(--border-subtle)',
+                                color: canCancel ? 'var(--danger-text)' : 'var(--text-dim)',
+                                opacity: canCancel ? 1 : 0.65,
+                              }}
+                            >
+                              {canCancel ? 'Cancel booking' : 'Cutoff passed (<2h)'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => navigate('/support', { state: { relatedBookingRef: bk.reference, bookingId: bk.id } })}
+                            className="btn-outline"
+                            style={{ padding: '8px 14px', fontSize: '0.84rem', marginLeft: 'auto' }}
+                          >
+                            <Headphones size={15} />
+                            <span>Support</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {totalPages > 1 && (
+                  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
+                    <button type="button" className="btn-outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                      Previous
+                    </button>
+                    <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                      Page {page} of {totalPages}
+                    </span>
+                    <button type="button" className="btn-outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                      Next
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Right Column: Widgets */}
-          <div>
-            {/* Widget 1: Before the lights go down */}
-            <div className="card" style={{ padding: '24px', marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '16px' }}>
-                Before the lights go down
-              </h4>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                  <Clock size={18} color="var(--teal-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Arrive 20 minutes early</div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Doors open at 7:10 PM.</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                  <Smartphone size={18} color="var(--teal-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>No printing needed</div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Show your QR code at the entrance.</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                  <ShieldCheck size={18} color="var(--teal-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Bring a valid ID</div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Age verification may be required.</div>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{
-                marginTop: '20px',
-                paddingTop: '16px',
-                borderTop: '1px solid var(--border-subtle)',
-                fontSize: '0.78rem',
-                color: 'var(--text-dim)',
-                lineHeight: 1.45,
-              }}>
-                Cancel before 5:30 PM on 16 Oct for a ₹640 ticket refund. Fees are non-refundable.
-              </div>
+          {/* Right: Customer Refund Requests Tracker */}
+          <aside className="card" style={{ padding: '24px', position: 'sticky', top: '96px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Refund requests</h3>
+              <span className="badge-pill badge-neutral">{refunds.length}</span>
             </div>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+              Paid cancellations create a pending refund request reviewed by Support Staff.
+            </p>
 
-            {/* Widget 2: Need a hand with this booking? */}
-            <div className="card" style={{ padding: '24px' }}>
-              <div style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                background: 'var(--teal-soft)',
-                color: 'var(--teal-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '12px',
-              }}>
-                <Headphones size={18} />
+            {refunds.length === 0 ? (
+              <div style={{ padding: '20px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', fontSize: '0.84rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                No refund requests on your account.
               </div>
-              <h4 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '6px' }}>
-                Need a hand with this booking?
-              </h4>
-              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '18px', lineHeight: 1.45 }}>
-                Send us a ticket. Our team will help you get back to enjoying the show.
-              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {refunds.map((rr) => (
+                  <div
+                    key={rr.id}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                        {formatINR(rr.amount, { alwaysShowPaise: true })}
+                      </span>
+                      <span
+                        className={`badge-pill ${
+                          rr.status === 'Approved'
+                            ? 'badge-success'
+                            : rr.status === 'Rejected'
+                              ? 'badge-danger'
+                              : 'badge-warning'
+                        }`}
+                      >
+                        {rr.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {rr.status === 'Pending'
+                        ? 'Refund request pending staff approval'
+                        : rr.status === 'Approved'
+                          ? `Approved${rr.razorpay_refund_id ? ` · ${rr.razorpay_refund_id}` : ''}`
+                          : 'Rejected'}
+                    </div>
+                    {rr.reason && (
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                        Reason: {rr.reason}
+                      </div>
+                    )}
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                      Submitted {formatISTDateTime(rr.created_at)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+
+      {/* Cancel Booking Modal */}
+      {cancelTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            zIndex: 500,
+          }}
+        >
+          <div className="card" style={{ maxWidth: '460px', width: '100%', padding: '28px' }}>
+            <h2 style={{ fontSize: '1.35rem', marginBottom: '8px' }}>Cancel booking {cancelTarget.reference}?</h2>
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '16px', lineHeight: 1.5 }}>
+              Seats will be released immediately. For paid bookings, a refund request of{' '}
+              <strong>
+                {formatINR(Math.max(0, (cancelTarget.ticket_amount || 0) - (cancelTarget.discount_amount || 0)), {
+                  alwaysShowPaise: true,
+                })}
+              </strong>{' '}
+              will be queued as <strong>Pending staff approval</strong> (convenience fee and GST are non-refundable).
+            </p>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn-outline" disabled={cancelling} onClick={() => setCancelTarget(null)}>
+                Keep booking
+              </button>
               <button
-                onClick={() => navigate('/support', { state: { relatedBookingRef: 'ST-261016-0842' } })}
-                className="btn-navy"
-                style={{ width: '100%', padding: '10px', fontSize: '0.88rem' }}
+                type="button"
+                disabled={cancelling}
+                onClick={handleConfirmCancel}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--danger)',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.9rem',
+                }}
               >
-                Contact support
+                {cancelling ? 'Cancelling…' : 'Confirm cancellation'}
               </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* ── CANCELLATION MODAL (Matching Prototype Section 02) ── */}
-      {showCancelModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(15, 23, 42, 0.65)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 500,
-          padding: '20px',
-        }}>
-          <div className="card" style={{
-            maxWidth: '480px',
-            width: '100%',
-            padding: '28px',
-            borderRadius: 'var(--radius-xl)',
-            boxShadow: 'var(--shadow-cinema)',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Confirm cancellation</h3>
-              <button onClick={() => setShowCancelModal(false)} style={{ color: 'var(--text-muted)' }}>
-                <X size={20} />
-              </button>
+      {/* QR E-Ticket Modal */}
+      {qrModalBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            zIndex: 500,
+          }}
+        >
+          <div className="card" style={{ maxWidth: '420px', width: '100%', padding: '26px', textAlign: 'center', position: 'relative' }}>
+            <button
+              type="button"
+              aria-label="Close e-ticket modal"
+              onClick={() => setQrModalBooking(null)}
+              style={{ position: 'absolute', top: '16px', right: '16px', color: 'var(--text-muted)' }}
+            >
+              <X size={20} />
+            </button>
+
+            <div className="badge-pill badge-success" style={{ marginBottom: '10px' }}>
+              <CheckCircle2 size={13} />
+              <span>Confirmed M-Ticket</span>
             </div>
-
-            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '20px', lineHeight: 1.5 }}>
-              Are you sure you want to cancel your booking for <strong>The Last Orbit</strong> at Cinepolis, Nexus Shantiniketan?
+            <h2 style={{ fontSize: '1.3rem', marginBottom: '4px' }}>{qrModalBooking.movie_title}</h2>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+              {qrModalBooking.reference} · {formatISTDateTime(qrModalBooking.show_datetime)}
             </p>
 
-            {/* Refund Calculation Box */}
-            <div style={{
-              background: 'var(--bg-secondary)',
-              borderRadius: 'var(--radius-md)',
-              padding: '16px',
-              marginBottom: '20px',
-              fontSize: '0.86rem',
-              lineHeight: 1.7,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Ticket amount (2 × ₹320)</span>
-                <span style={{ fontWeight: 600 }}>₹640.00</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Convenience fee + GST</span>
-                <span style={{ color: 'var(--danger)', fontWeight: 600 }}>Non-refundable (₹47.20)</span>
-              </div>
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                paddingTop: '8px',
-                marginTop: '8px',
-                borderTop: '1px solid var(--border-subtle)',
-                fontWeight: 700,
-                fontSize: '0.94rem',
-              }}>
-                <span>Total refund to original UPI</span>
-                <span style={{ color: 'var(--teal-primary)' }}>₹640.00</span>
-              </div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', marginTop: '6px' }}>
-                Refunds return to arjun.shah@okhdfcbank. Allow 5–7 business days.
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button
-                onClick={() => setShowCancelModal(false)}
-                className="btn-outline"
-                style={{ padding: '8px 18px', fontSize: '0.88rem' }}
-              >
-                Keep booking
-              </button>
-              <button
-                onClick={handleConfirmCancel}
-                style={{
-                  background: 'var(--danger)',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '0.88rem',
-                  padding: '8px 18px',
-                  borderRadius: 'var(--radius-md)',
-                }}
-              >
-                Confirm cancellation
-              </button>
-            </div>
+            {qrLoading ? (
+              <div style={{ padding: '40px 0', color: 'var(--text-muted)' }}>Loading QR ticket…</div>
+            ) : qrTicket?.qr_svg ? (
+              <>
+                <div style={{ width: '180px', height: '180px', margin: '0 auto 12px', background: '#ffffff', padding: '10px', borderRadius: '10px' }}>
+                  <img
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(qrTicket.qr_svg)}`}
+                    alt={`QR code for ${qrTicket.reference}`}
+                    style={{ width: '100%', height: '100%' }}
+                  />
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', wordBreak: 'break-all', marginBottom: '14px' }}>
+                  {qrTicket.qr_payload}
+                </div>
+                <div style={{ fontWeight: 700, color: 'var(--teal-primary)', fontSize: '0.92rem' }}>
+                  Seats: {(qrTicket.seats || []).join(', ')}
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       )}

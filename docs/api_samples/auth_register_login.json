@@ -1,0 +1,94 @@
+{
+  "register": {
+    "access_token": "<redacted>",
+    "token_type": "bearer",
+    "user_id": "4d68a343-411f-4755-bfe0-30387f4d5f27",
+    "full_name": "Probe User",
+    "email": "probe.1796613978@example.com",
+    "role": "Customer",
+    "user": {
+      "user_id": "4d68a343-411f-4755-bfe0-30387f4d5f27",
+      "full_name": "Probe User",
+      "email": "probe.1796613978@example.com",
+      "role": "Customer"
+    }
+  },
+  "customer_login": {
+    "access_token": "<redacted>",
+    "token_type": "bearer",
+    "user_id": "90acbc1e-a0db-4805-a88a-631b033bbc20",
+    "full_name": "Arjun Shah",
+    "email": "arjun.shah@gmail.com",
+    "role": "Customer",
+    "user": {
+      "user_id": "90acbc1e-a0db-4805-a88a-631b033bbc20",
+      "full_name": "Arjun Shah",
+      "email": "arjun.shah@gmail.com",
+      "role": "Customer"
+    }
+  },
+  "staff_login": {
+    "access_token": "<redacted>",
+    "token_type": "bearer",
+    "user_id": "e2e852d7-31ff-49bb-ad00-687f3b565f07",
+    "full_name": "Meera Nair",
+    "email": "meera.nair@smarttheater.in",
+    "role": "Support Staff",
+    "user": {
+      "user_id": "e2e852d7-31ff-49bb-ad00-687f3b565f07",
+      "full_name": "Meera Nair",
+      "email": "meera.nair@smarttheater.in",
+      "role": "Support Staff"
+    }
+  },
+  "preferences_put": {
+    "preferred_city": "Mumbai",
+    "preferred_language": "English",
+    "favourite_genres": [
+      "Sci-Fi",
+      "Thriller"
+    ],
+    "notify_email": true,
+    "notify_sms": true,
+    "notify_push": false
+  },
+  "export_post": {
+    "exported_at": "2026-12-07T03:26:19.398377+00:00",
+    "user": {
+      "id": "4d68a343-411f-4755-bfe0-30387f4d5f27",
+      "full_name": "Probe User",
+      "email": "probe.1796613978@example.com",
+      "mobile": "+919800001122",
+      "role": "Customer",
+      "preferences": {
+        "preferred_city": "Mumbai",
+        "preferred_language": "English",
+        "favourite_genres": [
+          "Sci-Fi",
+          "Thriller"
+        ],
+        "notify_email": true,
+        "notify_sms": true,
+        "notify_push": false
+      },
+      "created_at": "2026-12-07T08:56:18.904281+05:30"
+    },
+    "preferences": {
+      "preferred_city": "Mumbai",
+      "preferred_language": "English",
+      "favourite_genres": [
+        "Sci-Fi",
+        "Thriller"
+      ],
+      "notify_email": true,
+      "notify_sms": true,
+      "notify_push": false
+    },
+    "bookings": [],
+    "refund_requests": [],
+    "support_tickets": []
+  },
+  "delete_me": {
+    "message": "Account PII anonymized and signed out."
+  }
+}

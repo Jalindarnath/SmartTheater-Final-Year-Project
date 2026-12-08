@@ -60,7 +60,11 @@ class Seat(Base):
     row_label = Column(String(5), nullable=False)        # e.g., "H"
     col_number = Column(Integer, nullable=False)         # e.g., 7
     seat_label = Column(String(10), nullable=False)      # e.g., "H7"
-    seat_type = Column(SAEnum(SeatType), nullable=False, default=SeatType.standard)
+    seat_type = Column(
+        SAEnum(SeatType, name="seat_type", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=SeatType.standard,
+    )
     is_accessible = Column(Boolean, default=False)       # wheelchair-accessible seat
 
     screen = relationship("Screen", back_populates="seats")
@@ -94,10 +98,11 @@ class Show(Base):
 
 
 class ShowSeatStatus(str, enum.Enum):
-    available = "available"
-    booked = "booked"
-    locked = "locked"          # temporarily locked during checkout
-    blocked = "blocked"        # blocked by theater management
+    available = "Available"
+    locked_temporary = "Locked_Temporary"
+    booking_pending = "Booking_Pending"
+    booked = "Booked"
+    maintenance_blocked = "Maintenance_Blocked"
 
 
 class ShowSeat(Base):
@@ -105,14 +110,18 @@ class ShowSeat(Base):
     Per-show seat availability record.
     One row per (show, seat) pair.
     The UNIQUE constraint prevents double-booking at the database level.
+    Temporary checkout holds are managed in Redis (no DB locked_until column).
     """
     __tablename__ = "show_seats"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     show_id = Column(String(36), ForeignKey("shows.id"), nullable=False)
     seat_id = Column(String(36), ForeignKey("seats.id"), nullable=False)
-    status = Column(SAEnum(ShowSeatStatus), nullable=False, default=ShowSeatStatus.available)
-    locked_until = Column(DateTime(timezone=True), nullable=True)    # for Redis-less soft locking
+    status = Column(
+        SAEnum(ShowSeatStatus, name="show_seat_status", values_callable=lambda obj: [e.value for e in obj]),
+        nullable=False,
+        default=ShowSeatStatus.available,
+    )
     booked_by_booking_id = Column(String(36), ForeignKey("bookings.id"), nullable=True)
     price = Column(Float, nullable=False)                            # actual price for this seat/show
 

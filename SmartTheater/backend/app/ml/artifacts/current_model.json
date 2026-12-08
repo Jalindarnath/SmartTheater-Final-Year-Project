@@ -1,0 +1,18 @@
+{
+  "model_version": "svm-platt-20261206034028",
+  "dataset_rows": 3000,
+  "train_rows": 2400,
+  "test_rows": 600,
+  "categories": [
+    "Booking",
+    "Discounts",
+    "Payment",
+    "Refund",
+    "Seating",
+    "Technical Issues"
+  ],
+  "accuracy": 0.9517,
+  "macro_f1": 0.9526,
+  "share_confidence_ge_075": 0.9517,
+  "trained_at": "2026-12-06T03:40:28.330345+00:00"
+}

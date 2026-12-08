@@ -1,0 +1,430 @@
+{
+  "websocket_events": [
+    {
+      "event": "connected",
+      "user": "Meera Nair",
+      "role": "Support Staff"
+    },
+    {
+      "event": "ticket.created",
+      "ticket_id": "06827911-915e-4dce-a9e4-97edc7b2cd9e",
+      "reference": "ST-1054",
+      "status": "Auto_Routed",
+      "priority": "P4-LOW",
+      "category": "Discounts",
+      "department": "Customer Experience",
+      "safety_critical": false
+    },
+    {
+      "event": "ticket.safety_escalated",
+      "ticket_id": "8a796ace-f1e3-4b72-8d20-2b449076773f",
+      "reference": "ST-1055",
+      "status": "Escalated",
+      "priority": "P1-CRITICAL",
+      "category": "Technical Issues",
+      "department": "Theater Operations",
+      "safety_critical": true
+    }
+  ],
+  "staff_queue_top2": [
+    {
+      "id": "7fb0fe64-6f19-4028-afe1-1dfd69c37921",
+      "reference": "ST-1052",
+      "subject": "Smoke and sparks near exit",
+      "category": "Seating",
+      "confirmed_category": null,
+      "priority": "P1-CRITICAL",
+      "sla_due_at": "2026-12-06T20:57:41.795100+05:30",
+      "sla_breached": true,
+      "assigned_department": "Theater Operations",
+      "status": "In_Progress",
+      "safety_critical": true,
+      "needs_staff_confirmation": false,
+      "sentiment": "Neutral",
+      "confidence": 0.4728,
+      "customer_name": "Arjun Shah",
+      "created_at": "2026-12-06T20:52:41.807597+05:30",
+      "updated_at": "2026-12-06T20:57:51.510483+05:30",
+      "activities": [
+        {
+          "id": "81772828-70f2-4732-82e4-48dad1d91769",
+          "action": "created",
+          "actor_name": "Arjun Shah",
+          "old_value": null,
+          "new_value": "Escalated",
+          "note": "Triaged as Seating (47.28%) -> Theater Operations [P1-CRITICAL]",
+          "created_at": "2026-12-06T20:52:41.857488+05:30"
+        },
+        {
+          "id": "952732d6-0d4d-400a-b966-8310f14b62cd",
+          "action": "status_changed",
+          "actor_name": "Meera Nair",
+          "old_value": "Escalated",
+          "new_value": "In_Progress",
+          "note": "Dispatching safety team to Screen 2",
+          "created_at": "2026-12-06T20:52:42.217919+05:30"
+        },
+        {
+          "id": "6d7c229a-c9dc-4fd7-88e8-2165a82e77e0",
+          "action": "sla_breached",
+          "actor_name": "system",
+          "old_value": null,
+          "new_value": "sla_breached=true",
+          "note": "SLA expired at 2026-12-06T20:57:41.795100+05:30",
+          "created_at": "2026-12-06T20:57:51.526915+05:30"
+        }
+      ]
+    },
+    {
+      "id": "8a796ace-f1e3-4b72-8d20-2b449076773f",
+      "reference": "ST-1055",
+      "subject": "Live probe sparks alert",
+      "category": "Technical Issues",
+      "confirmed_category": null,
+      "priority": "P1-CRITICAL",
+      "sla_due_at": "2026-12-07T09:01:19.588425+05:30",
+      "sla_breached": false,
+      "assigned_department": "Theater Operations",
+      "status": "Escalated",
+      "safety_critical": true,
+      "needs_staff_confirmation": false,
+      "sentiment": "Neutral",
+      "confidence": 0.5243,
+      "customer_name": "Arjun Shah",
+      "created_at": "2026-12-07T08:56:19.592102+05:30",
+      "updated_at": "2026-12-07T08:56:19.592103+05:30",
+      "activities": [
+        {
+          "id": "d6cc9f14-90e8-4a5e-8893-9371753dd9f9",
+          "action": "created",
+          "actor_name": "Arjun Shah",
+          "old_value": null,
+          "new_value": "Escalated",
+          "note": "Triaged as Technical Issues (52.43%) -> Theater Operations [P1-CRITICAL]",
+          "created_at": "2026-12-07T08:56:19.597245+05:30"
+        }
+      ]
+    }
+  ],
+  "legacy_all_count": 11,
+  "acknowledged_safety": {
+    "id": "8a796ace-f1e3-4b72-8d20-2b449076773f",
+    "reference": "ST-1055",
+    "subject": "Live probe sparks alert",
+    "description": "Help! Sparks coming out of electrical socket near Screen 2 exit!",
+    "masked_text": "Live probe sparks alert\nHelp! Sparks coming out of electrical socket near Screen 2 exit!",
+    "booking_id": null,
+    "related_booking_ref": null,
+    "customer_name": "Arjun Shah",
+    "customer_email": "arjun.shah@gmail.com",
+    "category": "Technical Issues",
+    "confidence": 0.5243,
+    "confirmed_category": null,
+    "summary": "Live probe sparks alert\nHelp!",
+    "sentiment": "Neutral",
+    "entities": {
+      "references": [],
+      "amounts": [],
+      "channels": []
+    },
+    "model_version": "svm-platt-20261206034028",
+    "priority": "P1-CRITICAL",
+    "sla_due_at": "2026-12-07T09:01:19.588425+05:30",
+    "sla_breached": false,
+    "assigned_department": "Theater Operations",
+    "escalation_reason": "Safety-critical incident detected; escalated to Theater Operations duty queue.",
+    "safety_critical": true,
+    "needs_staff_confirmation": false,
+    "ai_enrichment_unavailable": true,
+    "assigned_staff_id": "e2e852d7-31ff-49bb-ad00-687f3b565f07",
+    "assigned_staff_name": "Meera Nair",
+    "is_ai_reviewed": false,
+    "status": "In_Progress",
+    "staff_response": null,
+    "resolved_at": null,
+    "created_at": "2026-12-07T08:56:19.592102+05:30",
+    "updated_at": "2026-12-07T08:56:19.638626+05:30",
+    "transitions": [
+      {
+        "id": "7cc285ef-4ae0-4d33-af5f-d5cf9d83db7d",
+        "from_status": "PII_Sanitized",
+        "to_status": "Classified",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "Classified as Technical Issues (0.5243)"
+      },
+      {
+        "id": "f7fcecd0-475f-4eba-a23a-d0bb1f680233",
+        "from_status": null,
+        "to_status": "Submitted",
+        "actor": "Arjun Shah",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "Ticket submitted"
+      },
+      {
+        "id": "b2695a8d-ffe7-4523-a6d1-e4dab3912002",
+        "from_status": "Classified",
+        "to_status": "Escalated",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "safety_match:\\bsparks?\\s+(?:were\\s+|are\\s+)?(?:coming|from|near|out)\\b"
+      },
+      {
+        "id": "da4b7c81-d81a-46f2-a1dc-e324e6241407",
+        "from_status": "Submitted",
+        "to_status": "PII_Sanitized",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.588425+05:30",
+        "reason": "PII masked prior to AI processing"
+      },
+      {
+        "id": "bcc105d0-9b2b-4157-a01a-f408988405e1",
+        "from_status": "Escalated",
+        "to_status": "In_Progress",
+        "actor": "Meera Nair",
+        "at": "2026-12-07T08:56:19.638334+05:30",
+        "reason": "Escalated incident acknowledged"
+      }
+    ],
+    "activities": [
+      {
+        "id": "d6cc9f14-90e8-4a5e-8893-9371753dd9f9",
+        "action": "created",
+        "actor_name": "Arjun Shah",
+        "old_value": null,
+        "new_value": "Escalated",
+        "note": "Triaged as Technical Issues (52.43%) -> Theater Operations [P1-CRITICAL]",
+        "created_at": "2026-12-07T08:56:19.597245+05:30"
+      },
+      {
+        "id": "e9abb855-415e-4260-9e20-51d5eea63517",
+        "action": "status_changed",
+        "actor_name": "Meera Nair",
+        "old_value": "Escalated",
+        "new_value": "In_Progress",
+        "note": "Escalated incident acknowledged",
+        "created_at": "2026-12-07T08:56:19.639320+05:30"
+      }
+    ],
+    "debug_trace": null
+  },
+  "taken": {
+    "id": "06827911-915e-4dce-a9e4-97edc7b2cd9e",
+    "reference": "ST-1054",
+    "subject": "Live probe promo issue",
+    "description": "Promo code WELCOME20 failed on checkout for my booking!",
+    "masked_text": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "booking_id": null,
+    "related_booking_ref": null,
+    "customer_name": "Arjun Shah",
+    "customer_email": "arjun.shah@gmail.com",
+    "category": "Discounts",
+    "confidence": 0.9419,
+    "confirmed_category": null,
+    "summary": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "sentiment": "Negative",
+    "entities": {
+      "references": [],
+      "amounts": [],
+      "channels": []
+    },
+    "model_version": "svm-platt-20261206034028",
+    "priority": "P4-LOW",
+    "sla_due_at": "2026-12-08T08:56:19.568442+05:30",
+    "sla_breached": false,
+    "assigned_department": "Customer Experience",
+    "escalation_reason": null,
+    "safety_critical": false,
+    "needs_staff_confirmation": false,
+    "ai_enrichment_unavailable": true,
+    "assigned_staff_id": "e2e852d7-31ff-49bb-ad00-687f3b565f07",
+    "assigned_staff_name": "Meera Nair",
+    "is_ai_reviewed": false,
+    "status": "In_Progress",
+    "staff_response": null,
+    "resolved_at": null,
+    "created_at": "2026-12-07T08:56:19.573692+05:30",
+    "updated_at": "2026-12-07T08:56:19.650945+05:30",
+    "transitions": [
+      {
+        "id": "ebe0228c-e2a0-4560-b665-d8e0685d3784",
+        "from_status": "PII_Sanitized",
+        "to_status": "Classified",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Classified as Discounts (0.9419)"
+      },
+      {
+        "id": "08d0ebb7-dbe1-459a-88ae-c256b67ef0dc",
+        "from_status": null,
+        "to_status": "Submitted",
+        "actor": "Arjun Shah",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Ticket submitted"
+      },
+      {
+        "id": "ccb247e9-1302-4749-af05-c20837ade903",
+        "from_status": "Classified",
+        "to_status": "Auto_Routed",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "confidence_auto_routed:0.9419>=0.75; base_priority:P4-LOW:sla_1440m; department_route:Discounts->Customer Experience"
+      },
+      {
+        "id": "9070126e-ecda-447b-b2ae-dde17faa3aeb",
+        "from_status": "Submitted",
+        "to_status": "PII_Sanitized",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "PII masked prior to AI processing"
+      },
+      {
+        "id": "fa2d7f96-84da-488c-9614-40144b46f747",
+        "from_status": "Auto_Routed",
+        "to_status": "In_Progress",
+        "actor": "Meera Nair",
+        "at": "2026-12-07T08:56:19.650706+05:30",
+        "reason": "Claimed by staff"
+      }
+    ],
+    "activities": [
+      {
+        "id": "6c8be152-6a06-427d-a4c1-ccd2b81afa91",
+        "action": "created",
+        "actor_name": "Arjun Shah",
+        "old_value": null,
+        "new_value": "Auto_Routed",
+        "note": "Triaged as Discounts (94.19%) -> Customer Experience [P4-LOW]",
+        "created_at": "2026-12-07T08:56:19.578049+05:30"
+      },
+      {
+        "id": "eeae7e47-161b-4b16-9ebf-c8d88717986b",
+        "action": "status_changed",
+        "actor_name": "Meera Nair",
+        "old_value": "Auto_Routed",
+        "new_value": "In_Progress",
+        "note": "Claimed by staff",
+        "created_at": "2026-12-07T08:56:19.652041+05:30"
+      }
+    ],
+    "debug_trace": null
+  },
+  "resolved": {
+    "id": "06827911-915e-4dce-a9e4-97edc7b2cd9e",
+    "reference": "ST-1054",
+    "subject": "Live probe promo issue",
+    "description": "Promo code WELCOME20 failed on checkout for my booking!",
+    "masked_text": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "booking_id": null,
+    "related_booking_ref": null,
+    "customer_name": "Arjun Shah",
+    "customer_email": "arjun.shah@gmail.com",
+    "category": "Discounts",
+    "confidence": 0.9419,
+    "confirmed_category": "Discounts",
+    "summary": "Live probe promo issue\nPromo code WELCOME20 failed on checkout for my booking!",
+    "sentiment": "Negative",
+    "entities": {
+      "references": [],
+      "amounts": [],
+      "channels": []
+    },
+    "model_version": "svm-platt-20261206034028",
+    "priority": "P4-LOW",
+    "sla_due_at": "2026-12-08T08:56:19.568442+05:30",
+    "sla_breached": false,
+    "assigned_department": "Customer Experience",
+    "escalation_reason": null,
+    "safety_critical": false,
+    "needs_staff_confirmation": false,
+    "ai_enrichment_unavailable": true,
+    "assigned_staff_id": "e2e852d7-31ff-49bb-ad00-687f3b565f07",
+    "assigned_staff_name": "Meera Nair",
+    "is_ai_reviewed": true,
+    "status": "Resolved",
+    "staff_response": "Promo credit applied manually.",
+    "resolved_at": "2026-12-07T08:56:19.666455+05:30",
+    "created_at": "2026-12-07T08:56:19.573692+05:30",
+    "updated_at": "2026-12-07T08:56:19.666926+05:30",
+    "transitions": [
+      {
+        "id": "08d0ebb7-dbe1-459a-88ae-c256b67ef0dc",
+        "from_status": null,
+        "to_status": "Submitted",
+        "actor": "Arjun Shah",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Ticket submitted"
+      },
+      {
+        "id": "9070126e-ecda-447b-b2ae-dde17faa3aeb",
+        "from_status": "Submitted",
+        "to_status": "PII_Sanitized",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "PII masked prior to AI processing"
+      },
+      {
+        "id": "ebe0228c-e2a0-4560-b665-d8e0685d3784",
+        "from_status": "PII_Sanitized",
+        "to_status": "Classified",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "Classified as Discounts (0.9419)"
+      },
+      {
+        "id": "ccb247e9-1302-4749-af05-c20837ade903",
+        "from_status": "Classified",
+        "to_status": "Auto_Routed",
+        "actor": "system",
+        "at": "2026-12-07T08:56:19.568442+05:30",
+        "reason": "confidence_auto_routed:0.9419>=0.75; base_priority:P4-LOW:sla_1440m; department_route:Discounts->Customer Experience"
+      },
+      {
+        "id": "fa2d7f96-84da-488c-9614-40144b46f747",
+        "from_status": "Auto_Routed",
+        "to_status": "In_Progress",
+        "actor": "Meera Nair",
+        "at": "2026-12-07T08:56:19.650706+05:30",
+        "reason": "Claimed by staff"
+      },
+      {
+        "id": "15690476-1e0e-453d-a129-3b910b71a2d5",
+        "from_status": "In_Progress",
+        "to_status": "Resolved",
+        "actor": "Meera Nair",
+        "at": "2026-12-07T08:56:19.666455+05:30",
+        "reason": "Resolved by support staff"
+      }
+    ],
+    "activities": [
+      {
+        "id": "6c8be152-6a06-427d-a4c1-ccd2b81afa91",
+        "action": "created",
+        "actor_name": "Arjun Shah",
+        "old_value": null,
+        "new_value": "Auto_Routed",
+        "note": "Triaged as Discounts (94.19%) -> Customer Experience [P4-LOW]",
+        "created_at": "2026-12-07T08:56:19.578049+05:30"
+      },
+      {
+        "id": "eeae7e47-161b-4b16-9ebf-c8d88717986b",
+        "action": "status_changed",
+        "actor_name": "Meera Nair",
+        "old_value": "Auto_Routed",
+        "new_value": "In_Progress",
+        "note": "Claimed by staff",
+        "created_at": "2026-12-07T08:56:19.652041+05:30"
+      },
+      {
+        "id": "2a39bbce-c53d-4f14-ae1f-fd48cfc21b54",
+        "action": "status_changed",
+        "actor_name": "Meera Nair",
+        "old_value": "In_Progress",
+        "new_value": "Resolved",
+        "note": "Resolved by support staff",
+        "created_at": "2026-12-07T08:56:19.667687+05:30"
+      }
+    ],
+    "debug_trace": null
+  }
+}

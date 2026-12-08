@@ -34,6 +34,13 @@ class UserLoginRequest(BaseModel):
     password: str
 
 
+class TokenUserPayload(BaseModel):
+    user_id: str
+    full_name: str
+    email: str
+    role: str
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -41,6 +48,7 @@ class TokenResponse(BaseModel):
     full_name: str
     email: str
     role: str
+    user: TokenUserPayload
 
 
 class UserResponse(BaseModel):
@@ -53,6 +61,48 @@ class UserResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class UserProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+    new_password: str = Field(..., min_length=8)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8)
+    invalidate_other_sessions: bool = True
+
+
+class UserPreferencesPayload(BaseModel):
+    preferred_city: str = Field("Bengaluru", min_length=1, max_length=80)
+    preferred_language: str = Field("English", min_length=1, max_length=60)
+    favourite_genres: List[str] = Field(default_factory=list)
+    notify_email: bool = True
+    notify_sms: bool = False
+    notify_push: bool = False
+
+
+class StaffCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: EmailStr
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    password: str = Field(..., min_length=8)
+    role: str = Field("Support Staff")
+
+
+class StaffUpdateRequest(BaseModel):
+    is_active: Optional[bool] = None
+    role: Optional[str] = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -80,6 +130,46 @@ class MovieResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SemanticMovieResponse(MovieResponse):
+    score: float
+
+
+class MovieCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = None
+    genre: Optional[str] = None
+    language: str = Field("English", min_length=2, max_length=50)
+    duration_minutes: int = Field(..., gt=0, le=600)
+    rating: Optional[float] = Field(None, ge=0.0, le=10.0)
+    rating_count: Optional[int] = Field(0, ge=0)
+    certification: Optional[str] = None
+    director: Optional[str] = None
+    cast: Optional[str] = None
+    format: Optional[str] = None
+    poster_url: Optional[str] = None
+    trailer_url: Optional[str] = None
+    is_active: bool = True
+    critics_choice: bool = False
+
+
+class MovieUpdateRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    genre: Optional[str] = None
+    language: Optional[str] = None
+    duration_minutes: Optional[int] = Field(None, gt=0, le=600)
+    rating: Optional[float] = Field(None, ge=0.0, le=10.0)
+    rating_count: Optional[int] = Field(None, ge=0)
+    certification: Optional[str] = None
+    director: Optional[str] = None
+    cast: Optional[str] = None
+    format: Optional[str] = None
+    poster_url: Optional[str] = None
+    trailer_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    critics_choice: Optional[bool] = None
+
+
 # ══════════════════════════════════════════════════════════════
 # THEATERS & SHOWS
 # ══════════════════════════════════════════════════════════════
@@ -97,7 +187,94 @@ class ScreenResponse(BaseModel):
     id: str
     screen_number: int
     screen_format: Optional[str]
+    total_rows: int = 10
+    total_cols: int = 12
     theater: TheaterResponse
+
+    model_config = {"from_attributes": True}
+
+
+class TheaterCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    location: str = Field(..., min_length=2, max_length=200)
+    distance_km: Optional[float] = Field(None, ge=0.0)
+
+
+class ScreenCreateRequest(BaseModel):
+    theater_id: str
+    screen_number: int = Field(..., ge=1)
+    screen_format: Optional[str] = "2D"
+    total_rows: int = Field(8, ge=1, le=20)
+    total_cols: int = Field(10, ge=1, le=30)
+    premium_rows: List[str] = Field(default_factory=lambda: ["F", "G", "H", "J", "K"])
+
+
+class ScreenUpdateRequest(BaseModel):
+    screen_number: Optional[int] = Field(None, ge=1)
+    screen_format: Optional[str] = None
+
+
+class ShowCreateRequest(BaseModel):
+    movie_id: str
+    screen_id: str
+    show_datetime: datetime
+    standard_price: float = Field(220.0, gt=0)
+    premium_price: float = Field(320.0, gt=0)
+    convenience_fee: float = Field(40.0, ge=0)
+    gst_rate: float = Field(0.18, ge=0, le=1)
+    cancellation_cutoff_hours: int = Field(2, ge=0)
+    language: Optional[str] = None
+
+
+class ShowUpdateRequest(BaseModel):
+    show_datetime: Optional[datetime] = None
+    standard_price: Optional[float] = Field(None, gt=0)
+    premium_price: Optional[float] = Field(None, gt=0)
+    convenience_fee: Optional[float] = Field(None, ge=0)
+    cancellation_cutoff_hours: Optional[int] = Field(None, ge=0)
+    is_active: Optional[bool] = None
+    language: Optional[str] = None
+
+
+class DiscountCodeCreateRequest(BaseModel):
+    code: str = Field(..., min_length=2, max_length=50)
+    description: Optional[str] = None
+    discount_percent: Optional[float] = Field(None, gt=0, le=100)
+    discount_amount: Optional[float] = Field(None, gt=0)
+    max_discount: Optional[float] = Field(None, gt=0)
+    min_booking_amount: float = Field(0.0, ge=0)
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+    usage_limit: Optional[int] = Field(None, ge=1)
+    is_active: bool = True
+
+
+class DiscountCodeUpdateRequest(BaseModel):
+    description: Optional[str] = None
+    discount_percent: Optional[float] = Field(None, gt=0, le=100)
+    discount_amount: Optional[float] = Field(None, gt=0)
+    max_discount: Optional[float] = Field(None, gt=0)
+    min_booking_amount: Optional[float] = Field(None, ge=0)
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+    usage_limit: Optional[int] = Field(None, ge=1)
+    is_active: Optional[bool] = None
+
+
+class DiscountCodeResponse(BaseModel):
+    id: str
+    code: str
+    description: Optional[str]
+    discount_percent: Optional[float]
+    discount_amount: Optional[float]
+    max_discount: Optional[float]
+    min_booking_amount: float
+    valid_from: Optional[datetime]
+    valid_until: Optional[datetime]
+    usage_limit: Optional[int]
+    times_used: int
+    is_active: bool
+    created_at: datetime
 
     model_config = {"from_attributes": True}
 
@@ -126,10 +303,27 @@ class SeatResponse(BaseModel):
     col_number: int
     seat_type: str
     is_accessible: bool
-    status: str         # available | booked | locked
+    status: str         # available | booked | locked | blocked
     price: float
 
     model_config = {"from_attributes": True}
+
+
+class SeatLockRequest(BaseModel):
+    seat_ids: List[str] = Field(..., min_length=1, max_length=10)
+
+
+class SeatUnlockRequest(BaseModel):
+    seat_ids: Optional[List[str]] = None
+
+
+class SeatLockResponse(BaseModel):
+    show_id: str
+    seat_ids: List[str]
+    seat_labels: List[str] = []
+    ttl_seconds: int
+    expires_at: Optional[datetime] = None
+    status: str
 
 
 # ══════════════════════════════════════════════════════════════
@@ -144,17 +338,50 @@ class BookingCreateRequest(BaseModel):
     seat_ids: List[str] = Field(..., min_length=1, max_length=10)
     contact_email: EmailStr
     contact_mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
-    payment_method: str = Field(..., pattern=r'^(upi|card|netbanking|simulated)$')
+    payment_method: str = Field("upi", pattern=r'^(upi|card|netbanking|simulated)$')
     upi_id: Optional[str] = None
+    discount_code: Optional[str] = None
+
+    @field_validator("show_id")
+    @classmethod
+    def validate_show_uuid(cls, v: str) -> str:
+        import uuid as _uuid
+        try:
+            _uuid.UUID(v)
+        except ValueError as exc:
+            raise ValueError("show_id must be a valid UUID.") from exc
+        return v
+
+    @field_validator("seat_ids")
+    @classmethod
+    def validate_seat_uuids(cls, values: List[str]) -> List[str]:
+        import uuid as _uuid
+        for sid in values:
+            try:
+                _uuid.UUID(sid)
+            except ValueError as exc:
+                raise ValueError(f"seat_id '{sid}' must be a valid UUID (not a seat label).") from exc
+        return values
 
 
 class BookingItemResponse(BaseModel):
     id: str
+    show_id: str
+    seat_id: str
     seat_label: str
     seat_type: str
     price: float
 
     model_config = {"from_attributes": True}
+
+
+class RefundSummaryResponse(BaseModel):
+    id: str
+    status: str
+    amount: float
+    decided_at: Optional[datetime] = None
+    reason: Optional[str] = None
+    flagged_for_review: bool = False
 
 
 class BookingResponse(BaseModel):
@@ -164,6 +391,7 @@ class BookingResponse(BaseModel):
     ticket_amount: float
     convenience_fee: float
     gst_amount: float
+    discount_amount: float = 0.0
     total_amount: float
     contact_email: str
     contact_mobile: Optional[str]
@@ -174,6 +402,8 @@ class BookingResponse(BaseModel):
     show_datetime: Optional[datetime] = None
     theater_name: Optional[str] = None
     screen_number: Optional[int] = None
+    refund_request: Optional[RefundSummaryResponse] = None
+    cancellation_message: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -181,6 +411,64 @@ class BookingResponse(BaseModel):
 class PaymentSimulateRequest(BaseModel):
     booking_id: str
     simulate_outcome: str = Field("success", pattern=r'^(success|failure)$')
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    signature_verified: Optional[bool] = None
+
+
+class MockPayRequest(BaseModel):
+    outcome: str = Field("success", pattern=r'^(success|failure)$')
+
+
+class PaymentOrderResponse(BaseModel):
+    booking_id: str
+    razorpay_order_id: str
+    amount: float
+    amount_paise: int
+    currency: str = "INR"
+    payment_mode: str = "mock"
+    key_id: Optional[str] = None
+    is_mock: bool
+
+
+class PaymentVerifyRequest(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class ETicketResponse(BaseModel):
+    booking_id: str
+    reference: str
+    status: str
+    movie_title: Optional[str] = None
+    theater_name: Optional[str] = None
+    screen_number: Optional[int] = None
+    show_datetime: Optional[datetime] = None
+    seats: List[str] = []
+    total_amount: float
+    qr_payload: str
+    qr_svg: str
+
+
+class RefundRequestResponse(BaseModel):
+    id: str
+    booking_id: str
+    amount: float
+    status: str
+    approved_by: Optional[str] = None
+    reason: Optional[str] = None
+    flagged_for_review: bool = False
+    razorpay_refund_id: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class RefundDecisionRequest(BaseModel):
+    action: str = Field(..., pattern=r'^(approve|reject)$')
+    note: Optional[str] = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -190,9 +478,34 @@ class PaymentSimulateRequest(BaseModel):
 class TicketCreateRequest(BaseModel):
     subject: str = Field(..., min_length=5, max_length=300)
     description: str = Field(..., min_length=10, max_length=5000)
+    booking_id: Optional[str] = None
     related_booking_ref: Optional[str] = None
     customer_name: Optional[str] = None
     customer_email: Optional[EmailStr] = None
+
+
+class PreprocessRequest(BaseModel):
+    subject: str = ""
+    description: str = Field(..., min_length=1, max_length=5000)
+
+
+class TicketActionRequest(BaseModel):
+    staff_response: Optional[str] = None
+    note: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class TicketCategoryActionRequest(BaseModel):
+    category: str
+    reason: Optional[str] = None
+
+
+class RulesUpdateRequest(BaseModel):
+    confidence_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
+    safety_patterns: Optional[List[str]] = None
+    ignore_patterns: Optional[List[str]] = None
+    priority_sla_hours: Optional[dict] = None
+    note: Optional[str] = None
 
 
 class TicketActivityResponse(BaseModel):
@@ -207,22 +520,42 @@ class TicketActivityResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TicketTransitionResponse(BaseModel):
+    id: str
+    from_status: Optional[str]
+    to_status: str
+    actor: str
+    at: datetime
+    reason: Optional[str]
+
+    model_config = {"from_attributes": True}
+
+
 class TicketResponse(BaseModel):
     id: str
     reference: str
     subject: str
     description: str
+    masked_text: Optional[str] = None
+    booking_id: Optional[str] = None
     related_booking_ref: Optional[str]
     customer_name: Optional[str]
     customer_email: Optional[str]
-    predicted_category: Optional[str]
-    prediction_confidence: Optional[float]
+    category: Optional[str] = None
+    confidence: Optional[float] = None
     confirmed_category: Optional[str]
-    ai_summary: Optional[str]
+    summary: Optional[str] = None
     sentiment: Optional[str]
+    entities: Optional[dict] = None
+    model_version: Optional[str] = None
     priority: str
+    sla_due_at: Optional[datetime] = None
+    sla_breached: bool = False
     assigned_department: Optional[str]
     escalation_reason: Optional[str]
+    safety_critical: bool = False
+    needs_staff_confirmation: bool = False
+    ai_enrichment_unavailable: bool = False
     assigned_staff_id: Optional[str]
     assigned_staff_name: Optional[str] = None
     is_ai_reviewed: bool
@@ -231,7 +564,9 @@ class TicketResponse(BaseModel):
     resolved_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
+    transitions: List[TicketTransitionResponse] = []
     activities: List[TicketActivityResponse] = []
+    debug_trace: Optional[dict] = None
 
     model_config = {"from_attributes": True}
 
@@ -240,16 +575,21 @@ class TicketListResponse(BaseModel):
     id: str
     reference: str
     subject: str
-    predicted_category: Optional[str]
+    category: Optional[str] = None
     confirmed_category: Optional[str]
     priority: str
+    sla_due_at: Optional[datetime] = None
+    sla_breached: bool = False
     assigned_department: Optional[str]
     status: str
+    safety_critical: bool = False
+    needs_staff_confirmation: bool = False
     sentiment: Optional[str]
-    prediction_confidence: Optional[float]
+    confidence: Optional[float] = None
     customer_name: Optional[str]
     created_at: datetime
     updated_at: datetime
+    activities: List[TicketActivityResponse] = []
 
     model_config = {"from_attributes": True}
 
@@ -274,10 +614,22 @@ class AdminAnalyticsResponse(BaseModel):
     total_bookings: int
     net_revenue: float
     average_occupancy: float
+    revpas: float = 0.0
     open_support_tickets: int
     high_priority_tickets: int
-    ai_triage_accuracy: Optional[float]  # None if not enough human confirmations
-    booking_trend: List[dict]            # [{"date": "2026-10-10", "bookings": 45, "revenue": 28000}]
-    category_distribution: List[dict]    # [{"category": "Payment", "count": 42, "percent": 42.0}]
-    movie_stats: List[dict]              # per-movie bookings + revenue + occupancy
-    sentiment_distribution: dict         # {"Positive": 15, "Neutral": 31, "Negative": 54}
+    escalated_tickets: int = 0
+    total_tickets: int = 0
+    ai_triage_accuracy: float | str
+    ai_triage_insufficient_data: bool = True
+    ai_triage_status: str = "insufficient_data"
+    ai_triage_reviewed_count: int = 0
+    staff_correction_rate: float = 0.0
+    sla_compliance: dict = {}
+    routing_share: dict = {}
+    accuracy_trend: List[dict] = []
+    ticket_volume_by_category: List[dict] = []
+    booking_trend: List[dict]
+    category_distribution: List[dict]
+    movie_stats: List[dict]
+    sentiment_distribution: dict
+    date_range: dict = {}
