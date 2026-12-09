@@ -3,7 +3,7 @@ VENV := $(BACKEND_DIR)/.venv
 PYTHON := $(if $(wildcard $(VENV)/bin/python),$(VENV)/bin/python,python3)
 PIP := $(if $(wildcard $(VENV)/bin/pip),$(VENV)/bin/pip,pip3)
 
-.PHONY: setup up seed run test migrate
+.PHONY: setup up seed run run-customer run-admin test migrate
 
 setup:
 	@if [ ! -d "$(VENV)" ]; then python3 -m venv $(VENV); fi
@@ -31,6 +31,12 @@ seed:
 
 run:
 	cd $(BACKEND_DIR) && $(abspath $(PYTHON)) -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-include '*.env'
+
+run-customer:
+	cd SmartTheater/frontend && npm run dev
+
+run-admin:
+	cd SmartTheater/admin-panel/frontend && npm run dev
 
 test:
 	cd $(BACKEND_DIR) && TESTING=true $(abspath $(PYTHON)) -m pytest -v

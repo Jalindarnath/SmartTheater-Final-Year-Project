@@ -1,0 +1,253 @@
+import React, { useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Users,
+  Film,
+  Monitor,
+  CalendarClock,
+  IndianRupee,
+  CreditCard,
+  RotateCcw,
+  Tag,
+  UserCheck,
+  Headphones,
+  History,
+  Sun,
+  Moon,
+  LogOut,
+  ExternalLink,
+  Menu,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
+
+const NAV_GROUPS = [
+  {
+    label: 'Overview',
+    items: [{ to: '/', label: 'Dashboard & Analytics', icon: LayoutDashboard, end: true }],
+  },
+  {
+    label: 'Cinema Operations',
+    items: [
+      { to: '/movies', label: 'Movie Management', icon: Film },
+      { to: '/screens', label: 'Screens & Seats', icon: Monitor },
+      { to: '/shows', label: 'Show Management', icon: CalendarClock },
+      { to: '/pricing', label: 'Pricing Management', icon: IndianRupee },
+    ],
+  },
+  {
+    label: 'Commerce & Finance',
+    items: [
+      { to: '/bookings', label: 'Bookings & Payments', icon: CreditCard },
+      { to: '/refunds', label: 'Refund Management', icon: RotateCcw },
+      { to: '/discounts', label: 'Discounts & Coupons', icon: Tag },
+    ],
+  },
+  {
+    label: 'People & Support',
+    items: [
+      { to: '/staff', label: 'Staff Management', icon: Users },
+      { to: '/customers', label: 'Customer Management', icon: UserCheck },
+      { to: '/tickets', label: 'Support Tickets', icon: Headphones },
+    ],
+  },
+  {
+    label: 'Governance',
+    items: [{ to: '/activity-logs', label: 'Activity Logs', icon: History }],
+  },
+];
+
+export default function AdminLayout({ children }) {
+  const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const customerUrl = import.meta.env.VITE_CUSTOMER_APP_URL || 'http://localhost:5173';
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-base)' }}>
+      {/* Sidebar */}
+      <aside
+        style={{
+          width: '264px',
+          flexShrink: 0,
+          background: 'var(--bg-sidebar)',
+          color: '#e2e8f0',
+          display: 'flex',
+          flexDirection: 'column',
+          borderRight: '1px solid rgba(255,255,255,0.08)',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          overflowY: 'auto',
+        }}
+        className="admin-sidebar-desktop"
+      >
+        <div style={{ padding: '20px 18px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '10px',
+                background: 'var(--teal-primary)',
+                display: 'grid',
+                placeItems: 'center',
+                color: '#ffffff',
+                fontWeight: 800,
+              }}
+            >
+              <ShieldCheck size={18} />
+            </div>
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.08rem', color: '#ffffff' }}>
+                SmartTheater
+              </div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                Admin Control Center
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <nav style={{ flex: 1, padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <div
+                style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  color: '#64748b',
+                  padding: '0 10px 6px',
+                }}
+              >
+                {group.label}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      onClick={() => setMobileMenuOpen(false)}
+                      style={({ isActive }) => ({
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '9px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.85rem',
+                        fontWeight: isActive ? 700 : 500,
+                        background: isActive ? 'var(--bg-sidebar-active)' : 'transparent',
+                        color: isActive ? '#ffffff' : '#cbd5e1',
+                      })}
+                    >
+                      <Icon size={16} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div style={{ padding: '14px 16px', borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: '0.78rem' }}>
+          <div style={{ fontWeight: 700, color: '#ffffff' }}>{user?.full_name}</div>
+          <div style={{ color: '#94a3b8', fontSize: '0.74rem', marginBottom: '10px' }}>{user?.email}</div>
+          <a
+            href={customerUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: '#5eead4',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+            }}
+          >
+            <span>Open Customer Portal</span>
+            <ExternalLink size={12} />
+          </a>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <header
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 100,
+            background: 'var(--bg-card)',
+            borderBottom: '1px solid var(--border-subtle)',
+            padding: '12px 24px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              aria-label="Toggle navigation menu"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              style={{ display: 'none' }}
+              className="admin-mobile-menu-btn"
+            >
+              {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+            <span className="badge-pill badge-teal">Administrator</span>
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+              Shared FastAPI + PostgreSQL Backend
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="btn-outline"
+              style={{ padding: '7px 11px', fontSize: '0.8rem' }}
+              aria-label="Toggle color theme"
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="btn-outline"
+              style={{ padding: '7px 12px', fontSize: '0.8rem', color: 'var(--danger-text)', borderColor: 'var(--danger-border)' }}
+            >
+              <LogOut size={14} />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </header>
+
+        <main style={{ padding: '24px', flex: 1, maxWidth: '1400px', width: '100%', margin: '0 auto' }}>
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
+

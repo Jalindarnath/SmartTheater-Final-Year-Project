@@ -24,12 +24,25 @@ make seed
 ```
 Seeds 1 `Administrator`, 1 `Support Staff`, 2 `Customer` accounts, all 4 movies (`The Last Orbit`, `Velocity`, `Midnight in Kyoto`, `The Wild Within`) with `MovieEmbedding` rows, upcoming shows for the next 7 days relative to now, `ShowSeat` rows for every show, sample discount codes, confirmed booking, and demo support tickets.
 
-### 4. Run API, CLI & Tests
+### 4. Run API, Frontends, CLI & Tests
 ```zsh
-make run                                            # FastAPI on port 8000 (/api/docs, /api/health, /api/ready)
-make test                                           # Runs pytest suite (SQLite test DB + in-memory Redis stub)
+make run                                            # Shared FastAPI backend on port 8000 (/api/docs, /api/health, /api/ready)
+make run-customer                                   # Customer & Support Portal (SmartTheater/frontend) on http://localhost:5173
+make run-admin                                      # Standalone Admin Panel (SmartTheater/admin-panel/frontend) on http://localhost:5174
+make test                                           # Runs full backend pytest suite
 cd SmartTheater/backend && .venv/bin/python -m app.cli demo   # Prints 9-step preprocessing & triage trace on 5 sample tickets
 ./scripts/smoke_test.sh                             # End-to-end smoke test against live server
+```
+
+### Role-Based Access & Portals
+- **Customer (`Customer`):** Signs in on Customer Panel (`http://localhost:5173`) to browse movies, lock/book seats, pay via Razorpay, view e-tickets, cancel & track refunds, and submit support tickets.
+- **Support Staff (`Support Staff`):** Signs in via Customer Panel `/login` and automatically redirects to `/support/dashboard` (manage tickets, reply to customers, inspect linked bookings & payments, and approve/reject refund requests).
+- **Administrator (`Administrator`):** Signs in on dedicated Admin Panel (`http://localhost:5174`, shared FastAPI backend + PostgreSQL DB) with 12 modules: Dashboard & Analytics, Staff Management, Movie Management, Screens & Seats, Show Management, Pricing Management, Bookings & Payments, Refund Management, Discounts & Coupons, Customer Management, Support Ticket Management, and Activity Logs.
+
+### Frontend Verification
+```zsh
+cd SmartTheater/frontend && npm install && npm run lint && npm run build && npm run test:e2e
+cd SmartTheater/admin-panel/frontend && npm install && npm run lint && npm run build && npm run test:e2e
 ```
 
 ## CLI Commands (`python -m app.cli`)
