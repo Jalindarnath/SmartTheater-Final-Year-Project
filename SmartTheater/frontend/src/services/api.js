@@ -285,6 +285,14 @@ export const api = {
     return requestWithMeta(`/bookings${query ? `?${query}` : ''}`);
   },
   getBookingDetail: (bookingId) => request(`/bookings/${bookingId}`),
+  getStaffBookings: (params = {}) => {
+    const query = toQueryString(params);
+    return requestWithMeta(`/admin/bookings${query ? `?${query}` : ''}`);
+  },
+  getStaffPayments: (params = {}) => {
+    const query = toQueryString(params);
+    return requestWithMeta(`/admin/payments${query ? `?${query}` : ''}`);
+  },
   getBookingTicket: (bookingId) => request(`/bookings/${bookingId}/ticket`),
   cancelBooking: (bookingId) =>
     request(`/bookings/${bookingId}/cancel`, {

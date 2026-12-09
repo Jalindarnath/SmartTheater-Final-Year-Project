@@ -35,6 +35,7 @@ export default function Navbar() {
   };
 
   const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
+  const isAdmin = user?.role === ROLES.ADMINISTRATOR;
 
   const cities = ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Chennai'];
 
@@ -180,17 +181,17 @@ export default function Navbar() {
 
             {isStaff && (
               <Link
-                to="/staff/tickets"
+                to="/support/dashboard"
                 style={{
                   fontSize: '0.94rem',
-                  fontWeight: isActive('/staff') ? 600 : 500,
-                  color: isActive('/staff') ? 'var(--text-main)' : 'var(--text-muted)',
+                  fontWeight: isActive('/support/dashboard') || isActive('/staff') ? 600 : 500,
+                  color: isActive('/support/dashboard') || isActive('/staff') ? 'var(--text-main)' : 'var(--text-muted)',
                   position: 'relative',
                   padding: '6px 0',
                 }}
               >
-                Staff Workspace
-                {isActive('/staff') && (
+                Support Dashboard
+                {(isActive('/support/dashboard') || isActive('/staff')) && (
                   <span
                     style={{
                       position: 'absolute',
@@ -206,32 +207,20 @@ export default function Navbar() {
               </Link>
             )}
 
-            {isStaff && (
-              <Link
-                to="/admin/analytics"
+            {isAdmin && (
+              <a
+                href={import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}
+                target="_blank"
+                rel="noreferrer"
                 style={{
                   fontSize: '0.94rem',
-                  fontWeight: isActive('/admin') ? 600 : 500,
-                  color: isActive('/admin') ? 'var(--text-main)' : 'var(--text-muted)',
-                  position: 'relative',
+                  fontWeight: 500,
+                  color: 'var(--text-muted)',
                   padding: '6px 0',
                 }}
               >
-                Admin
-                {isActive('/admin') && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: '2px',
-                      background: 'var(--teal-primary)',
-                      borderRadius: '2px',
-                    }}
-                  />
-                )}
-              </Link>
+                Admin Panel
+              </a>
             )}
           </div>
         </div>
@@ -557,7 +546,7 @@ export default function Navbar() {
                     {isStaff && (
                       <>
                         <Link
-                          to="/staff/tickets"
+                          to="/support/dashboard"
                           onClick={() => setUserMenuOpen(false)}
                           style={{
                             display: 'flex',
@@ -570,10 +559,26 @@ export default function Navbar() {
                           }}
                         >
                           <Headphones size={16} color="var(--teal-primary)" />
-                          <span>Staff Workspace</span>
+                          <span>Support Dashboard</span>
                         </Link>
                         <Link
-                          to="/staff/refunds"
+                          to="/support/dashboard?tab=bookings"
+                          onClick={() => setUserMenuOpen(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '8px 12px',
+                            fontSize: '0.86rem',
+                            color: 'var(--text-main)',
+                            borderRadius: 'var(--radius-sm)',
+                          }}
+                        >
+                          <Ticket size={16} color="var(--teal-primary)" />
+                          <span>Bookings & Payments</span>
+                        </Link>
+                        <Link
+                          to="/support/dashboard?tab=refunds"
                           onClick={() => setUserMenuOpen(false)}
                           style={{
                             display: 'flex',
@@ -591,7 +596,7 @@ export default function Navbar() {
                       </>
                     )}
 
-                    {isStaff && (
+                    {isAdmin && (
                       <Link
                         to="/admin/analytics"
                         onClick={() => setUserMenuOpen(false)}
@@ -606,7 +611,7 @@ export default function Navbar() {
                         }}
                       >
                         <LayoutDashboard size={16} color="#3b82f6" />
-                        <span>Analytics Dashboard</span>
+                        <span>Analytics Overview</span>
                       </Link>
                     )}
                   </div>

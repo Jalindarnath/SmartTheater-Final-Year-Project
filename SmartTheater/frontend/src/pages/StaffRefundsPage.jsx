@@ -12,7 +12,7 @@ import {
   Info,
 } from 'lucide-react';
 
-export default function StaffRefundsPage() {
+export default function StaffRefundsPage({ embedded = false } = {}) {
   const [statusFilter, setStatusFilter] = useState('Pending');
   const [page, setPage] = useState(1);
   const [refunds, setRefunds] = useState([]);
@@ -73,32 +73,35 @@ export default function StaffRefundsPage() {
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
   return (
-    <div className="container" style={{ padding: '32px 24px 72px', maxWidth: '1120px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
-        <div>
-          <span className="badge-pill badge-teal" style={{ marginBottom: '8px' }}>
-            STAFF REFUND QUEUE
-          </span>
-          <h1 style={{ fontSize: '2.1rem', fontWeight: 800, marginBottom: '4px' }}>Refund Requests</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-            Review customer cancellations and flagged late-payment refunds. Flagged items appear first.
-          </p>
-        </div>
+    <div className={embedded ? '' : 'container'} style={{ padding: embedded ? '0 0 40px' : '32px 24px 72px', maxWidth: embedded ? '100%' : '1120px' }}>
+      {!embedded && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
+          <div>
+            <span className="badge-pill badge-teal" style={{ marginBottom: '8px' }}>
+              STAFF REFUND QUEUE
+            </span>
+            <h1 style={{ fontSize: '2.1rem', fontWeight: 800, marginBottom: '4px' }}>Refund Requests</h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+              Review customer cancellations and flagged late-payment refunds. Flagged items appear first.
+            </p>
+          </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <Link to="/staff/tickets" className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
-            <Headphones size={15} />
-            <span>Ticket Queue</span>
-          </Link>
-          <button type="button" onClick={loadRefunds} disabled={loading} className="btn-navy" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
-            <RefreshCw size={15} />
-            <span>Refresh</span>
-          </button>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <Link to="/support/dashboard" className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
+              <Headphones size={15} />
+              <span>Support Dashboard</span>
+            </Link>
+            <button type="button" onClick={loadRefunds} disabled={loading} className="btn-navy" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
+              <RefreshCw size={15} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Status Filter Tabs */}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         {['', ...REFUND_STATUSES].map((st) => {
           const active = statusFilter === st;
           return (
@@ -123,6 +126,13 @@ export default function StaffRefundsPage() {
             </button>
           );
         })}
+        </div>
+        {embedded && (
+          <button type="button" onClick={loadRefunds} disabled={loading} className="btn-outline" style={{ padding: '7px 12px', fontSize: '0.82rem' }}>
+            <RefreshCw size={14} />
+            <span>Refresh</span>
+          </button>
+        )}
       </div>
 
       {statusMsg && (
@@ -154,7 +164,7 @@ export default function StaffRefundsPage() {
       >
         <Info size={15} style={{ flexShrink: 0 }} />
         <span>
-          Refund rows link each request to its <code>booking_id</code> (note: customer contact details on cross-user bookings are tracked in <code>docs/BACKEND_ISSUES.md</code>).
+          Refund requests include booking reference, customer contact, and Razorpay payment status. Flagged requests appear first.
         </span>
       </div>
 
@@ -204,11 +214,12 @@ export default function StaffRefundsPage() {
 
                   <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', marginBottom: '4px' }}>
                     <strong>Booking:</strong>{' '}
-                    <Link to={`/booking/confirmation/${rr.booking_id}`} style={{ color: 'var(--teal-primary)', textDecoration: 'underline' }}>
+                    <span style={{ fontWeight: 700, color: 'var(--teal-primary)' }}>
                       {rr.booking_reference || rr.booking_id}
-                    </Link>
+                    </span>
                     {rr.customer_name && ` · Customer: ${rr.customer_name}`}
                     {rr.customer_email && ` (${rr.customer_email})`}
+                    {rr.payment_status && ` · Payment: ${rr.payment_status}`}
                   </div>
 
                   {rr.reason && (

@@ -6,6 +6,7 @@ import {
   TICKET_PRIORITIES,
   TICKET_STATES,
   STAFF_DEPARTMENTS,
+  formatINR,
   formatISTDateTime,
   formatSlaRemaining,
 } from '../utils/formatters';
@@ -64,7 +65,7 @@ function priorityBadgeClass(priority) {
   return 'badge-neutral';
 }
 
-export default function StaffWorkspacePage() {
+export default function StaffWorkspacePage({ embedded = false } = {}) {
   // Filters & Pagination
   const [mineOnly, setMineOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
@@ -85,6 +86,7 @@ export default function StaffWorkspacePage() {
   // Selected Ticket Detail
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [linkedBooking, setLinkedBooking] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -147,14 +149,26 @@ export default function StaffWorkspacePage() {
   const loadDetail = useCallback(async (ticketId) => {
     if (!ticketId) {
       setDetail(null);
+      setLinkedBooking(null);
       return;
     }
     setLoadingDetail(true);
+    setLinkedBooking(null);
     try {
       const full = await api.getTicketDetail(ticketId);
       setDetail(full);
       setAssignCat(full.confirmed_category || full.category || TICKET_CATEGORIES[0]);
       setCorrectCat(full.confirmed_category || full.category || TICKET_CATEGORIES[0]);
+      if (full.booking_id) {
+        api.getBookingDetail(full.booking_id).then(setLinkedBooking).catch(() => {});
+      } else if (full.related_booking_ref) {
+        api
+          .getStaffBookings({ search: full.related_booking_ref, page: 1, page_size: 1 })
+          .then((res) => {
+            if (Array.isArray(res.items) && res.items[0]) setLinkedBooking(res.items[0]);
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       setActionError(err.message || 'Unable to load ticket details.');
     } finally {
@@ -335,26 +349,42 @@ export default function StaffWorkspacePage() {
         <div
           style={{
             display: 'flex',
-            alignItems: 'flex-start',
+            alignItems: embedded ? 'center' : 'flex-start',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: '16px',
             marginBottom: '20px',
           }}
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  color: 'var(--teal-primary)',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                STAFF TRIAGE WORKSPACE
-              </span>
+          {!embedded ? (
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    color: 'var(--teal-primary)',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  STAFF TRIAGE WORKSPACE
+                </span>
+                <span
+                  className={`badge-pill ${wsStatus === 'connected' ? 'badge-success' : 'badge-warning'}`}
+                  data-testid="ws-status-indicator"
+                >
+                  {wsStatus === 'connected' ? <Wifi size={12} /> : <WifiOff size={12} />}
+                  <span>{wsStatus === 'connected' ? 'Live' : 'Reconnecting (30s poll)'}</span>
+                </span>
+              </div>
+              <h1 style={{ fontSize: '2.1rem', fontWeight: 800, marginBottom: '4px' }}>Support Ticket Queue</h1>
+              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+                Ordered P1-CRITICAL & Escalated first, then shortest SLA remaining.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <span
                 className={`badge-pill ${wsStatus === 'connected' ? 'badge-success' : 'badge-warning'}`}
                 data-testid="ws-status-indicator"
@@ -362,18 +392,19 @@ export default function StaffWorkspacePage() {
                 {wsStatus === 'connected' ? <Wifi size={12} /> : <WifiOff size={12} />}
                 <span>{wsStatus === 'connected' ? 'Live' : 'Reconnecting (30s poll)'}</span>
               </span>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                Ordered P1-CRITICAL & Escalated first, then shortest SLA remaining.
+              </span>
             </div>
-            <h1 style={{ fontSize: '2.1rem', fontWeight: 800, marginBottom: '4px' }}>Support Ticket Queue</h1>
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-              Ordered P1-CRITICAL & Escalated first, then shortest SLA remaining.
-            </p>
-          </div>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <Link to="/staff/refunds" className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
-              <Ticket size={15} />
-              <span>Refund Queue</span>
-            </Link>
+            {!embedded && (
+              <Link to="/support/dashboard?tab=refunds" className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.86rem' }}>
+                <Ticket size={15} />
+                <span>Refund Queue</span>
+              </Link>
+            )}
 
             {/* Notifications Bell */}
             <div style={{ position: 'relative' }}>
@@ -770,7 +801,7 @@ export default function StaffWorkspacePage() {
                   </div>
                   {(detail.related_booking_ref || detail.booking_id) && (
                     <div style={{ fontSize: '0.8rem', color: 'var(--teal-primary)', fontWeight: 600, marginTop: '4px' }}>
-                      Linked Booking: {detail.related_booking_ref || detail.booking_id}
+                      Linked Booking: {linkedBooking?.reference || detail.related_booking_ref || detail.booking_id}
                     </div>
                   )}
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '4px' }}>
@@ -778,6 +809,40 @@ export default function StaffWorkspacePage() {
                     {detail.assigned_staff_name ? ` · Assigned: ${detail.assigned_staff_name}` : ''}
                   </div>
                 </div>
+
+                {linkedBooking && (
+                  <div style={{ padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--teal-soft)', border: '1px solid var(--teal-border)', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <strong style={{ color: 'var(--teal-primary)' }}>Booking & Payment Context</strong>
+                      <span className="badge-pill badge-neutral">{linkedBooking.status}</span>
+                    </div>
+                    <div>
+                      <strong>Ref:</strong> {linkedBooking.reference} · <strong>Total:</strong> {formatINR(linkedBooking.total_amount, { alwaysShowPaise: true })}
+                    </div>
+                    {linkedBooking.movie_title && (
+                      <div>
+                        <strong>Show:</strong> {linkedBooking.movie_title} · {linkedBooking.theater_name} (Screen {linkedBooking.screen_number})
+                      </div>
+                    )}
+                    {Array.isArray(linkedBooking.items) && linkedBooking.items.length > 0 && (
+                      <div>
+                        <strong>Seats:</strong> {linkedBooking.items.map((i) => i.seat_label).join(', ')}
+                      </div>
+                    )}
+                    {linkedBooking.payment && (
+                      <div>
+                        <strong>Payment:</strong> {linkedBooking.payment.status}
+                        {linkedBooking.payment.razorpay_payment_id ? ` · ${linkedBooking.payment.razorpay_payment_id}` : ''}
+                        {linkedBooking.payment.failure_reason ? ` · Reason: ${linkedBooking.payment.failure_reason}` : ''}
+                      </div>
+                    )}
+                    {linkedBooking.refund_request && (
+                      <div>
+                        <strong>Refund:</strong> {linkedBooking.refund_request.status} ({formatINR(linkedBooking.refund_request.amount, { alwaysShowPaise: true })})
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Staff ML & PII Metadata */}
                 <div style={{ padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>

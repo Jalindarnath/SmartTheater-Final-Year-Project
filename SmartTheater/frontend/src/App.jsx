@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { BookingProvider } from './contexts/BookingContext';
@@ -16,8 +16,7 @@ import CheckoutPage from './pages/CheckoutPage';
 import ConfirmationPage from './pages/ConfirmationPage';
 import MyBookingsPage from './pages/MyBookingsPage';
 import SupportPage from './pages/SupportPage';
-import StaffWorkspacePage from './pages/StaffWorkspacePage';
-import StaffRefundsPage from './pages/StaffRefundsPage';
+import SupportDashboardPage from './pages/SupportDashboardPage';
 import AdminAnalyticsPage from './pages/AdminAnalyticsPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -87,12 +86,20 @@ export default function App() {
                   {/* Customer Support Hub */}
                   <Route path="/support" element={<SupportPage />} />
 
-                  {/* Staff Workspace */}
+                  {/* Dedicated Support Dashboard & Legacy Staff Aliases */}
+                  <Route
+                    path="/support/dashboard"
+                    element={
+                      <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
+                        <SupportDashboardPage />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/staff/tickets"
                     element={
                       <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
-                        <StaffWorkspacePage />
+                        <Navigate to="/support/dashboard" replace />
                       </ProtectedRoute>
                     }
                   />
@@ -100,7 +107,7 @@ export default function App() {
                     path="/staff/refunds"
                     element={
                       <ProtectedRoute roles={[ROLES.SUPPORT_STAFF, ROLES.ADMINISTRATOR]}>
-                        <StaffRefundsPage />
+                        <Navigate to="/support/dashboard?tab=refunds" replace />
                       </ProtectedRoute>
                     }
                   />

@@ -62,6 +62,7 @@ export const STAFF_DEPARTMENTS = [
 ];
 
 export const BOOKING_STATUSES = ['Pending', 'Confirmed', 'Cancelled', 'Expired'];
+export const PAYMENT_STATUSES = ['Pending', 'Success', 'Failed', 'Refunded'];
 export const REFUND_STATUSES = ['Pending', 'Approved', 'Rejected'];
 
 const IST_TZ = 'Asia/Kolkata';

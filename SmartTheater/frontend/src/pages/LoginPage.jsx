@@ -25,7 +25,7 @@ export default function LoginPage() {
       return;
     }
     if (loggedInUser?.role === ROLES.SUPPORT_STAFF) {
-      navigate('/staff/tickets', { replace: true });
+      navigate('/support/dashboard', { replace: true });
     } else if (loggedInUser?.role === ROLES.ADMINISTRATOR) {
       navigate('/admin/analytics', { replace: true });
     } else {

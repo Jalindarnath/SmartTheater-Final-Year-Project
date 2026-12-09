@@ -33,9 +33,12 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
       await expect(statusBanner).toContainText(/P1-CRITICAL|P2-HIGH|P3-MEDIUM|P4-LOW/);
       await expect(custPage.getByText('View in Staff Workspace Queue')).toHaveCount(0);
 
-      // Staff sees the ticket on /staff/tickets
+      // Staff auto-redirects to /support/dashboard and searches/sees the ticket
       await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
-      await staffPage.waitForURL('/staff/tickets');
+      await staffPage.waitForURL('/support/dashboard');
+      const searchBox = staffPage.getByPlaceholder('Search ref, subject, text...');
+      await searchBox.fill(subject);
+      await searchBox.press('Enter');
       await expect(staffPage.getByText(subject).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await custCtx.close();
@@ -52,9 +55,9 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
     const staffPage = await staffCtx.newPage();
 
     try {
-      // 1. Staff logs in first and connects WebSocket
+      // 1. Staff logs in first and connects WebSocket on /support/dashboard
       await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
-      await staffPage.waitForURL('/staff/tickets');
+      await staffPage.waitForURL('/support/dashboard');
       await expect(staffPage.getByTestId('ws-status-indicator')).toContainText('Live', { timeout: 10_000 });
 
       // 2. Customer submits safety-critical ticket
@@ -108,9 +111,12 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
     }
   });
 
-  test('(c) Customer is refused on /staff/tickets and /staff/refunds', async ({ page }) => {
+  test('(c) Customer is refused on /support/dashboard, /staff/tickets and /staff/refunds', async ({ page }) => {
     await loginViaUi(page, 'arjun.shah@gmail.com', 'Demo@1234');
     await page.waitForURL('/');
+
+    await page.goto('/support/dashboard');
+    await expect(page.getByText('403 · Access Denied')).toBeVisible();
 
     await page.goto('/staff/tickets');
     await expect(page.getByText('403 · Access Denied')).toBeVisible();
@@ -181,12 +187,14 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
 
       await expect(custPage.getByRole('status')).toContainText(/pending staff approval/i);
 
-      // Staff logs in, navigates to /staff/refunds, approves the refund request
+      // Staff logs in -> auto-redirects to /support/dashboard -> inspects Bookings & Payments -> switches to Refund Requests -> approves
       await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
-      await staffPage.waitForURL('/staff/tickets');
-      await staffPage.goto('/staff/refunds');
+      await staffPage.waitForURL('/support/dashboard');
+      await staffPage.getByRole('button', { name: 'Bookings & Payments' }).click();
+      await expect(staffPage.getByText(booking.reference).first()).toBeVisible({ timeout: 10_000 });
 
-      const refundCard = staffPage.locator('.card', { hasText: booking.id });
+      await staffPage.getByRole('button', { name: 'Refund Requests' }).click();
+      const refundCard = staffPage.locator('.card', { hasText: booking.reference });
       await expect(refundCard).toBeVisible({ timeout: 10_000 });
       await refundCard.getByPlaceholder('Review note (optional)').fill('Verified cancellation via E2E');
       await refundCard.getByRole('button', { name: 'Approve' }).click();
