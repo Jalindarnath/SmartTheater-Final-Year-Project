@@ -7,13 +7,14 @@ from datetime import datetime, timedelta, timezone
 import io
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import require_staff
+from app.api.dependencies import require_admin, require_staff
 from app.db.session import get_db
+from app.models.activity_log import ActivityLog
 from app.models.booking import Booking, BookingItem, BookingStatus, Payment, PaymentStatus
 from app.models.movie import Movie
 from app.models.support_ticket import (
@@ -24,7 +25,9 @@ from app.models.support_ticket import (
     TicketStatus,
 )
 from app.models.theater import Show, ShowSeat, ShowSeatStatus
-from app.schemas import AdminAnalyticsResponse
+from app.models.user import User
+from app.schemas import ActivityLogResponse, AdminAnalyticsResponse
+from app.utils.pagination import paginate_query
 
 router = APIRouter(tags=["Admin Analytics"])
 
@@ -429,3 +432,37 @@ def export_analytics_csv(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="smarttheater_analytics.csv"'},
     )
+
+
+@router.get("/admin/activity-logs", response_model=list[ActivityLogResponse])
+def list_activity_logs(
+    response: Response,
+    entity_type: Optional[str] = Query(None),
+    action: Optional[str] = Query(None),
+    actor_role: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(30, ge=1, le=100),
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: paginated chronological audit trail across platform operations."""
+    q = db.query(ActivityLog).order_by(ActivityLog.created_at.desc())
+    if entity_type:
+        q = q.filter(ActivityLog.entity_type == entity_type)
+    if action:
+        q = q.filter(ActivityLog.action.ilike(f"%{action.strip()}%"))
+    if actor_role:
+        q = q.filter(ActivityLog.actor_role == actor_role)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                ActivityLog.summary.ilike(term),
+                ActivityLog.actor_name.ilike(term),
+                ActivityLog.actor_email.ilike(term),
+                ActivityLog.action.ilike(term),
+                ActivityLog.entity_id.ilike(term),
+            )
+        )
+    return paginate_query(q, page=page, page_size=page_size, response=response)

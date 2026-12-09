@@ -4,9 +4,10 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import math
 import uuid
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.dependencies import require_admin
@@ -22,17 +23,22 @@ from app.schemas import (
     MovieCreateRequest,
     MovieResponse,
     MovieUpdateRequest,
+    RowSeatTypeUpdateRequest,
     ScreenCreateRequest,
     ScreenResponse,
+    ScreenSeatResponse,
     ScreenUpdateRequest,
     SeatResponse,
+    SeatUpdateRequest,
     ShowCreateRequest,
     ShowResponse,
     ShowUpdateRequest,
     TheaterCreateRequest,
     TheaterResponse,
+    TheaterUpdateRequest,
 )
 from app.services import embedding_service
+from app.services.activity_service import record_activity
 from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/admin", tags=["Admin Operations"])
@@ -74,6 +80,33 @@ def _regenerate_movie_embedding(db: Session, movie: Movie) -> None:
 
 # ── Movies CRUD ───────────────────────────────────────────────────────────────
 
+@router.get("/movies", response_model=List[MovieResponse])
+def list_admin_movies(
+    response: Response,
+    is_active: Optional[bool] = Query(None),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: list all movies (including deactivated), searchable and paginated."""
+    q = db.query(Movie)
+    if is_active is not None:
+        q = q.filter(Movie.is_active == is_active)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Movie.title.ilike(term),
+                Movie.genre.ilike(term),
+                Movie.language.ilike(term),
+                Movie.director.ilike(term),
+            )
+        )
+    return paginate_query(q.order_by(Movie.title.asc()), page=page, page_size=page_size, response=response)
+
+
 @router.post("/movies", response_model=MovieResponse, status_code=201)
 def create_movie(
     payload: MovieCreateRequest,
@@ -84,6 +117,15 @@ def create_movie(
     db.add(movie)
     db.flush()
     _regenerate_movie_embedding(db, movie)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="movie.created",
+        entity_type="movie",
+        entity_id=movie.id,
+        summary=f"Added movie '{movie.title}' ({movie.language})",
+        details={"title": movie.title, "format": movie.format},
+    )
     db.commit()
     db.refresh(movie)
     return movie
@@ -99,10 +141,20 @@ def update_movie(
     movie = db.query(Movie).filter(Movie.id == movie_id).first()
     if not movie:
         raise HTTPException(status_code=404, detail="Movie not found.")
-    for key, val in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for key, val in updates.items():
         setattr(movie, key, val)
     db.flush()
     _regenerate_movie_embedding(db, movie)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="movie.updated",
+        entity_type="movie",
+        entity_id=movie.id,
+        summary=f"Updated movie '{movie.title}'",
+        details=updates,
+    )
     db.commit()
     db.refresh(movie)
     return movie
@@ -118,6 +170,14 @@ def delete_movie(
     if not movie:
         raise HTTPException(status_code=404, detail="Movie not found.")
     movie.is_active = False
+    record_activity(
+        db,
+        actor=current_admin,
+        action="movie.deactivated",
+        entity_type="movie",
+        entity_id=movie.id,
+        summary=f"Deactivated movie '{movie.title}'",
+    )
     db.commit()
     return {"message": "Movie deactivated.", "movie_id": movie_id}
 
@@ -137,6 +197,42 @@ def create_theater(
 ):
     theater = Theater(id=str(uuid.uuid4()), **payload.model_dump(), is_active=True)
     db.add(theater)
+    db.flush()
+    record_activity(
+        db,
+        actor=current_admin,
+        action="theater.created",
+        entity_type="theater",
+        entity_id=theater.id,
+        summary=f"Created theater '{theater.name}' ({theater.location})",
+    )
+    db.commit()
+    db.refresh(theater)
+    return theater
+
+
+@router.patch("/theaters/{theater_id}", response_model=TheaterResponse)
+def update_theater(
+    theater_id: str,
+    payload: TheaterUpdateRequest,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    theater = db.query(Theater).filter(Theater.id == theater_id).first()
+    if not theater:
+        raise HTTPException(status_code=404, detail="Theater not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    for key, val in updates.items():
+        setattr(theater, key, val)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="theater.updated",
+        entity_type="theater",
+        entity_id=theater.id,
+        summary=f"Updated theater '{theater.name}'",
+        details=updates,
+    )
     db.commit()
     db.refresh(theater)
     return theater
@@ -187,6 +283,15 @@ def create_screen(
                 is_accessible=(row_label == "A" and col in (1, payload.total_cols)),
             ))
 
+    record_activity(
+        db,
+        actor=current_admin,
+        action="screen.created",
+        entity_type="screen",
+        entity_id=screen.id,
+        summary=f"Created Screen {screen.screen_number} ({screen.screen_format}) at {theater.name}",
+        details={"rows": payload.total_rows, "cols": payload.total_cols},
+    )
     db.commit()
     return db.query(Screen).options(joinedload(Screen.theater)).filter(Screen.id == screen.id).first()
 
@@ -201,8 +306,18 @@ def update_screen(
     screen = db.query(Screen).filter(Screen.id == screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
-    for key, val in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for key, val in updates.items():
         setattr(screen, key, val)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="screen.updated",
+        entity_type="screen",
+        entity_id=screen.id,
+        summary=f"Updated Screen {screen.screen_number}",
+        details=updates,
+    )
     db.commit()
     return db.query(Screen).options(joinedload(Screen.theater)).filter(Screen.id == screen.id).first()
 
@@ -219,9 +334,132 @@ def delete_screen(
     if db.query(Show).filter(Show.screen_id == screen_id, Show.is_active == True).first():
         raise HTTPException(status_code=409, detail="Cannot delete screen with active scheduled shows.")
     db.query(Seat).filter(Seat.screen_id == screen_id).delete(synchronize_session=False)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="screen.deleted",
+        entity_type="screen",
+        entity_id=screen_id,
+        summary=f"Deleted Screen {screen.screen_number}",
+    )
     db.delete(screen)
     db.commit()
     return {"message": "Screen deleted.", "screen_id": screen_id}
+
+
+@router.get("/screens/{screen_id}/seats", response_model=List[ScreenSeatResponse])
+def list_screen_seats(
+    screen_id: str,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: list physical seat layout for a screen."""
+    screen = db.query(Screen).filter(Screen.id == screen_id).first()
+    if not screen:
+        raise HTTPException(status_code=404, detail="Screen not found.")
+    seats = (
+        db.query(Seat)
+        .filter(Seat.screen_id == screen_id)
+        .order_by(Seat.row_label.asc(), Seat.col_number.asc())
+        .all()
+    )
+    return [
+        ScreenSeatResponse(
+            id=s.id,
+            screen_id=s.screen_id,
+            row_label=s.row_label,
+            col_number=s.col_number,
+            seat_label=s.seat_label,
+            seat_type=s.seat_type.value if hasattr(s.seat_type, "value") else str(s.seat_type),
+            is_accessible=bool(s.is_accessible),
+        )
+        for s in seats
+    ]
+
+
+@router.patch("/screens/{screen_id}/seats/{seat_id}", response_model=ScreenSeatResponse)
+def update_screen_seat(
+    screen_id: str,
+    seat_id: str,
+    payload: SeatUpdateRequest,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: update physical seat type or wheelchair accessibility."""
+    seat = db.query(Seat).filter(Seat.screen_id == screen_id, Seat.id == seat_id).first()
+    if not seat:
+        raise HTTPException(status_code=404, detail="Seat not found.")
+    changes = {}
+    if payload.seat_type is not None:
+        seat.seat_type = SeatType(payload.seat_type)
+        changes["seat_type"] = payload.seat_type
+    if payload.is_accessible is not None:
+        seat.is_accessible = payload.is_accessible
+        changes["is_accessible"] = payload.is_accessible
+    record_activity(
+        db,
+        actor=current_admin,
+        action="seat.updated",
+        entity_type="seat",
+        entity_id=seat.id,
+        summary=f"Updated physical seat {seat.seat_label}",
+        details=changes,
+    )
+    db.commit()
+    db.refresh(seat)
+    return ScreenSeatResponse(
+        id=seat.id,
+        screen_id=seat.screen_id,
+        row_label=seat.row_label,
+        col_number=seat.col_number,
+        seat_label=seat.seat_label,
+        seat_type=seat.seat_type.value if hasattr(seat.seat_type, "value") else str(seat.seat_type),
+        is_accessible=bool(seat.is_accessible),
+    )
+
+
+@router.patch("/screens/{screen_id}/row-type", response_model=List[ScreenSeatResponse])
+def update_screen_row_seat_type(
+    screen_id: str,
+    payload: RowSeatTypeUpdateRequest,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: bulk update all seats in a row to a target seat_type."""
+    row_upper = payload.row_label.strip().upper()
+    seats = (
+        db.query(Seat)
+        .filter(Seat.screen_id == screen_id, Seat.row_label == row_upper)
+        .order_by(Seat.col_number.asc())
+        .all()
+    )
+    if not seats:
+        raise HTTPException(status_code=404, detail=f"No seats found for row '{row_upper}'.")
+    target_type = SeatType(payload.seat_type)
+    for s in seats:
+        s.seat_type = target_type
+    record_activity(
+        db,
+        actor=current_admin,
+        action="seat.row_updated",
+        entity_type="screen",
+        entity_id=screen_id,
+        summary=f"Set row {row_upper} on screen {screen_id} to {payload.seat_type}",
+        details={"row_label": row_upper, "seat_type": payload.seat_type},
+    )
+    db.commit()
+    return [
+        ScreenSeatResponse(
+            id=s.id,
+            screen_id=s.screen_id,
+            row_label=s.row_label,
+            col_number=s.col_number,
+            seat_label=s.seat_label,
+            seat_type=s.seat_type.value if hasattr(s.seat_type, "value") else str(s.seat_type),
+            is_accessible=bool(s.is_accessible),
+        )
+        for s in seats
+    ]
 
 
 # ── Shows CRUD & Overlap Check ────────────────────────────────────────────────
@@ -256,9 +494,21 @@ def _assert_no_show_overlap(
             )
 
 
+def _serialize_admin_show(sh: Show, available_seats: Optional[int] = None) -> ShowResponse:
+    res = ShowResponse.model_validate(sh)
+    res.movie_title = sh.movie.title if sh.movie else None
+    res.is_active = bool(sh.is_active)
+    if available_seats is not None:
+        res.available_seats = available_seats
+    return res
+
+
 @router.get("/shows", response_model=List[ShowResponse])
 def list_admin_shows(
     response: Response,
+    movie_id: Optional[str] = Query(None),
+    screen_id: Optional[str] = Query(None),
+    is_active: Optional[bool] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_admin: User = Depends(require_admin),
@@ -266,10 +516,28 @@ def list_admin_shows(
 ):
     q = (
         db.query(Show)
-        .options(joinedload(Show.screen).joinedload(Screen.theater))
+        .options(
+            joinedload(Show.movie),
+            joinedload(Show.screen).joinedload(Screen.theater),
+        )
         .order_by(Show.show_datetime.desc())
     )
-    return paginate_query(q, page=page, page_size=page_size, response=response)
+    if movie_id:
+        q = q.filter(Show.movie_id == movie_id)
+    if screen_id:
+        q = q.filter(Show.screen_id == screen_id)
+    if is_active is not None:
+        q = q.filter(Show.is_active == is_active)
+    shows = paginate_query(q, page=page, page_size=page_size, response=response)
+    results = []
+    for sh in shows:
+        avail = (
+            db.query(ShowSeat)
+            .filter(ShowSeat.show_id == sh.id, ShowSeat.status == ShowSeatStatus.available)
+            .count()
+        )
+        results.append(_serialize_admin_show(sh, available_seats=avail))
+    return results
 
 
 @router.post("/shows", response_model=ShowResponse, status_code=201)
@@ -310,7 +578,7 @@ def create_show(
 
     screen_seats = db.query(Seat).filter(Seat.screen_id == screen.id).all()
     for seat in screen_seats:
-        price = payload.premium_price if seat.seat_type == SeatType.premium else payload.standard_price
+        price = payload.premium_price if seat.seat_type in (SeatType.premium, SeatType.recliner) else payload.standard_price
         db.add(ShowSeat(
             id=str(uuid.uuid4()),
             show_id=show.id,
@@ -319,16 +587,23 @@ def create_show(
             price=price,
         ))
 
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show.created",
+        entity_type="show",
+        entity_id=show.id,
+        summary=f"Scheduled show for '{movie.title}' on Screen {screen.screen_number}",
+        details={"standard_price": payload.standard_price, "premium_price": payload.premium_price},
+    )
     db.commit()
     loaded = (
         db.query(Show)
-        .options(joinedload(Show.screen).joinedload(Screen.theater))
+        .options(joinedload(Show.movie), joinedload(Show.screen).joinedload(Screen.theater))
         .filter(Show.id == show.id)
         .first()
     )
-    res = ShowResponse.model_validate(loaded)
-    res.available_seats = len(screen_seats)
-    return res
+    return _serialize_admin_show(loaded, available_seats=len(screen_seats))
 
 
 @router.patch("/shows/{show_id}", response_model=ShowResponse)
@@ -352,16 +627,42 @@ def update_show(
         )
         show.show_datetime = _ensure_utc(payload.show_datetime)
 
-    for key, val in payload.model_dump(exclude_unset=True, exclude={"show_datetime"}).items():
+    updates = payload.model_dump(exclude_unset=True, exclude={"show_datetime"})
+    for key, val in updates.items():
         setattr(show, key, val)
 
+    # Sync unbooked ShowSeat prices if standard_price or premium_price was updated
+    if payload.standard_price is not None or payload.premium_price is not None:
+        unbooked = (
+            db.query(ShowSeat)
+            .options(joinedload(ShowSeat.seat))
+            .filter(
+                ShowSeat.show_id == show.id,
+                ShowSeat.status.in_([ShowSeatStatus.available, ShowSeatStatus.maintenance_blocked]),
+            )
+            .all()
+        )
+        for ss in unbooked:
+            is_prem = ss.seat and ss.seat.seat_type in (SeatType.premium, SeatType.recliner)
+            ss.price = show.premium_price if is_prem else show.standard_price
+
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show.updated",
+        entity_type="show",
+        entity_id=show.id,
+        summary=f"Updated show {show.id} ({show.movie.title if show.movie else 'Show'})",
+        details=payload.model_dump(exclude_unset=True, mode="json"),
+    )
     db.commit()
-    return (
+    loaded = (
         db.query(Show)
-        .options(joinedload(Show.screen).joinedload(Screen.theater))
+        .options(joinedload(Show.movie), joinedload(Show.screen).joinedload(Screen.theater))
         .filter(Show.id == show.id)
         .first()
     )
+    return _serialize_admin_show(loaded)
 
 
 @router.delete("/shows/{show_id}")
@@ -374,6 +675,14 @@ def delete_show(
     if not show:
         raise HTTPException(status_code=404, detail="Show not found.")
     show.is_active = False
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show.deactivated",
+        entity_type="show",
+        entity_id=show.id,
+        summary=f"Deactivated show {show.id}",
+    )
     db.commit()
     return {"message": "Show deactivated.", "show_id": show_id}
 
@@ -402,6 +711,14 @@ def block_show_seat(
             detail=f"Only Available seats can be blocked (current state: {ss.status.value}).",
         )
     ss.status = ShowSeatStatus.maintenance_blocked
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show_seat.blocked",
+        entity_type="show_seat",
+        entity_id=ss.id,
+        summary=f"Blocked seat {ss.seat.seat_label} on show {show_id} for maintenance",
+    )
     db.commit()
     db.refresh(ss)
     return SeatResponse(
@@ -438,6 +755,14 @@ def release_show_seat(
             detail=f"Only Maintenance_Blocked seats can be released (current state: {ss.status.value}).",
         )
     ss.status = ShowSeatStatus.available
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show_seat.released",
+        entity_type="show_seat",
+        entity_id=ss.id,
+        summary=f"Released maintenance block on seat {ss.seat.seat_label} (show {show_id})",
+    )
     db.commit()
     db.refresh(ss)
     return SeatResponse(
@@ -482,6 +807,15 @@ def create_discount_code(
     data["code"] = code_norm
     dc = DiscountCode(id=str(uuid.uuid4()), **data)
     db.add(dc)
+    db.flush()
+    record_activity(
+        db,
+        actor=current_admin,
+        action="discount.created",
+        entity_type="discount_code",
+        entity_id=dc.id,
+        summary=f"Created discount code {dc.code}",
+    )
     db.commit()
     db.refresh(dc)
     return dc
@@ -497,8 +831,18 @@ def update_discount_code(
     dc = db.query(DiscountCode).filter(DiscountCode.id == code_id).first()
     if not dc:
         raise HTTPException(status_code=404, detail="Discount code not found.")
-    for key, val in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for key, val in updates.items():
         setattr(dc, key, val)
+    record_activity(
+        db,
+        actor=current_admin,
+        action="discount.updated",
+        entity_type="discount_code",
+        entity_id=dc.id,
+        summary=f"Updated discount code {dc.code}",
+        details=payload.model_dump(exclude_unset=True, mode="json"),
+    )
     db.commit()
     db.refresh(dc)
     return dc
@@ -514,6 +858,14 @@ def delete_discount_code(
     if not dc:
         raise HTTPException(status_code=404, detail="Discount code not found.")
     dc.is_active = False
+    record_activity(
+        db,
+        actor=current_admin,
+        action="discount.deactivated",
+        entity_type="discount_code",
+        entity_id=dc.id,
+        summary=f"Deactivated discount code {dc.code}",
+    )
     db.commit()
     return {"message": "Discount code deactivated.", "code_id": code_id}
 

@@ -58,6 +58,7 @@ from app.tickets.service import (
     ticket_ws_manager,
     transition_ticket_status,
 )
+from app.services.activity_service import record_activity
 from app.utils.pagination import paginate_query
 from app.utils.rate_limit import rate_limit_dependency
 
@@ -628,6 +629,16 @@ def admin_retrain_model(
     ]
     result = train_model(extra_examples=extra_examples, promote_if_better=True)
     result["feedback_rows_used"] = len(extra_examples)
+    record_activity(
+        db,
+        actor=current_user,
+        action="ml_model.retrained",
+        entity_type="ml_model",
+        entity_id=result.get("active_version") or "svm",
+        summary=f"Triggered ML model retraining ({len(extra_examples)} feedback rows)",
+        details={"promoted": result.get("promoted"), "candidate_accuracy": result.get("candidate_accuracy")},
+    )
+    db.commit()
     return result
 
 
@@ -695,6 +706,14 @@ def admin_update_rules(
             updated_by_name=current_user.full_name,
             note=payload.note or "Rules updated via Admin API",
         )
+    )
+    record_activity(
+        db,
+        actor=current_user,
+        action="rules.updated",
+        entity_type="rules_config",
+        entity_id=str(saved.get("version", 1)),
+        summary=payload.note or f"Updated routing/SLA rules config v{saved.get('version', 1)}",
     )
     db.commit()
     return {"rules": saved}

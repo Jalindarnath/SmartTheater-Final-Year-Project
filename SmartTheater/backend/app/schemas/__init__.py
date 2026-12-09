@@ -101,8 +101,31 @@ class StaffCreateRequest(BaseModel):
 
 
 class StaffUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    password: Optional[str] = Field(None, min_length=8)
     is_active: Optional[bool] = None
     role: Optional[str] = None
+
+
+class AdminCustomerResponse(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    mobile: Optional[str] = None
+    role: str
+    is_active: bool
+    created_at: datetime
+    bookings_count: int = 0
+    total_spent: float = 0.0
+    tickets_count: int = 0
+    last_booking_at: Optional[datetime] = None
+
+
+class CustomerUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    is_active: Optional[bool] = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -200,6 +223,13 @@ class TheaterCreateRequest(BaseModel):
     distance_km: Optional[float] = Field(None, ge=0.0)
 
 
+class TheaterUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=200)
+    location: Optional[str] = Field(None, min_length=2, max_length=200)
+    distance_km: Optional[float] = Field(None, ge=0.0)
+    is_active: Optional[bool] = None
+
+
 class ScreenCreateRequest(BaseModel):
     theater_id: str
     screen_number: int = Field(..., ge=1)
@@ -231,6 +261,7 @@ class ShowUpdateRequest(BaseModel):
     standard_price: Optional[float] = Field(None, gt=0)
     premium_price: Optional[float] = Field(None, gt=0)
     convenience_fee: Optional[float] = Field(None, ge=0)
+    gst_rate: Optional[float] = Field(None, ge=0, le=1)
     cancellation_cutoff_hours: Optional[int] = Field(None, ge=0)
     is_active: Optional[bool] = None
     language: Optional[str] = None
@@ -282,6 +313,7 @@ class DiscountCodeResponse(BaseModel):
 class ShowResponse(BaseModel):
     id: str
     movie_id: str
+    movie_title: Optional[str] = None
     screen_id: str
     show_datetime: datetime
     standard_price: float
@@ -290,10 +322,33 @@ class ShowResponse(BaseModel):
     gst_rate: float
     cancellation_cutoff_hours: int
     language: Optional[str]
+    is_active: bool = True
     screen: ScreenResponse
     available_seats: Optional[int] = None   # populated by query
 
     model_config = {"from_attributes": True}
+
+
+class ScreenSeatResponse(BaseModel):
+    id: str
+    screen_id: str
+    row_label: str
+    col_number: int
+    seat_label: str
+    seat_type: str
+    is_accessible: bool
+
+    model_config = {"from_attributes": True}
+
+
+class SeatUpdateRequest(BaseModel):
+    seat_type: Optional[str] = Field(None, pattern=r'^(standard|premium|recliner)$')
+    is_accessible: Optional[bool] = None
+
+
+class RowSeatTypeUpdateRequest(BaseModel):
+    row_label: str = Field(..., min_length=1, max_length=5)
+    seat_type: str = Field(..., pattern=r'^(standard|premium|recliner)$')
 
 
 class SeatResponse(BaseModel):
@@ -384,9 +439,49 @@ class RefundSummaryResponse(BaseModel):
     flagged_for_review: bool = False
 
 
+class PaymentSummaryResponse(BaseModel):
+    id: str
+    status: str
+    amount: float
+    currency: str = "INR"
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    signature_verified: bool = False
+    is_simulated: bool = False
+    failure_reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class AdminPaymentResponse(BaseModel):
+    id: str
+    booking_id: str
+    booking_reference: Optional[str] = None
+    booking_status: Optional[str] = None
+    customer_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+    movie_title: Optional[str] = None
+    amount: float
+    currency: str = "INR"
+    status: str
+    payment_method: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    signature_verified: bool = False
+    is_simulated: bool = False
+    failure_reason: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
 class BookingResponse(BaseModel):
     id: str
     reference: str
+    user_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
     status: str
     ticket_amount: float
     convenience_fee: float
@@ -402,6 +497,7 @@ class BookingResponse(BaseModel):
     show_datetime: Optional[datetime] = None
     theater_name: Optional[str] = None
     screen_number: Optional[int] = None
+    payment: Optional[PaymentSummaryResponse] = None
     refund_request: Optional[RefundSummaryResponse] = None
     cancellation_message: Optional[str] = None
 
@@ -454,6 +550,11 @@ class ETicketResponse(BaseModel):
 class RefundRequestResponse(BaseModel):
     id: str
     booking_id: str
+    booking_reference: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+    payment_status: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
     amount: float
     status: str
     approved_by: Optional[str] = None
@@ -633,3 +734,19 @@ class AdminAnalyticsResponse(BaseModel):
     movie_stats: List[dict]
     sentiment_distribution: dict
     date_range: dict = {}
+
+
+class ActivityLogResponse(BaseModel):
+    id: str
+    actor_id: Optional[str] = None
+    actor_name: Optional[str] = None
+    actor_email: Optional[str] = None
+    actor_role: Optional[str] = None
+    action: str
+    entity_type: str
+    entity_id: Optional[str] = None
+    summary: str
+    details: Optional[dict] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

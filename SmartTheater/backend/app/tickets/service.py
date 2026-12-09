@@ -33,6 +33,7 @@ from app.models.support_ticket import (
 )
 from app.models.theater import Show
 from app.models.user import User, UserRole
+from app.services.activity_service import record_activity
 from app.services.email_service import send_email
 from app.services.routing_service import CATEGORY_TO_DEPARTMENT
 from app.utils.crypto import encrypt_text
@@ -490,6 +491,15 @@ def transition_ticket_status(
         new_value=to_status.value,
         note=reason or staff_response,
     )
+    record_activity(
+        db,
+        actor=staff_user,
+        action=f"ticket.{to_status.value.lower()}",
+        entity_type="support_ticket",
+        entity_id=ticket.id,
+        summary=f"Ticket {ticket.reference} transitioned {old_status} -> {to_status.value}",
+        details={"reference": ticket.reference, "from_status": old_status, "to_status": to_status.value},
+    )
     db.commit()
     db.refresh(ticket)
 
@@ -557,6 +567,15 @@ def apply_category_correction(
         old_value=old_confirmed,
         new_value=new_cat.value,
         note=reason,
+    )
+    record_activity(
+        db,
+        actor=staff_user,
+        action=f"ticket.{action_label}",
+        entity_type="support_ticket",
+        entity_id=ticket.id,
+        summary=f"Ticket {ticket.reference} category set {old_confirmed or 'None'} -> {new_cat.value}",
+        details={"reference": ticket.reference, "category": new_cat.value},
     )
 
     db.add(

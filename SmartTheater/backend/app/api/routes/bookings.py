@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import get_current_user, require_admin, require_staff
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.booking import (
@@ -26,8 +26,9 @@ from app.models.booking import (
     RefundStatus,
 )
 from app.models.theater import Screen, Seat, Show, ShowSeat, ShowSeatStatus
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas import (
+    AdminPaymentResponse,
     BookingCreateRequest,
     BookingItemResponse,
     BookingResponse,
@@ -35,13 +36,16 @@ from app.schemas import (
     MockPayRequest,
     PaymentOrderResponse,
     PaymentSimulateRequest,
+    PaymentSummaryResponse,
     RefundSummaryResponse,
 )
 from app.services import email_service, payment_service, seat_lock_service
+from app.services.activity_service import record_activity
 from app.utils.pagination import paginate_query
 from app.utils.rate_limit import rate_limit_dependency
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
+staff_admin_router = APIRouter(tags=["Admin Bookings & Payments"])
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -142,9 +146,30 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         else:
             cancellation_message = "Booking cancelled."
 
+    payment_summary = None
+    pay_obj = getattr(booking, "payment", None)
+    if pay_obj is not None:
+        payment_summary = PaymentSummaryResponse(
+            id=pay_obj.id,
+            status=pay_obj.status.value if hasattr(pay_obj.status, "value") else str(pay_obj.status),
+            amount=pay_obj.amount,
+            currency=pay_obj.currency,
+            razorpay_order_id=pay_obj.razorpay_order_id,
+            razorpay_payment_id=pay_obj.razorpay_payment_id,
+            signature_verified=bool(pay_obj.signature_verified),
+            is_simulated=bool(pay_obj.is_simulated),
+            failure_reason=pay_obj.failure_reason,
+            created_at=pay_obj.created_at,
+        )
+
+    user_obj = getattr(booking, "user", None)
+
     return BookingResponse(
         id=booking.id,
         reference=booking.reference,
+        user_id=booking.user_id,
+        customer_name=user_obj.full_name if user_obj else None,
+        customer_email=user_obj.email if user_obj else booking.contact_email,
         status=booking.status.value,
         ticket_amount=booking.ticket_amount,
         convenience_fee=booking.convenience_fee,
@@ -160,6 +185,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         show_datetime=show_datetime,
         theater_name=theater_name,
         screen_number=screen_number,
+        payment=payment_summary,
         refund_request=refund_summary,
         cancellation_message=cancellation_message,
     )
@@ -800,12 +826,19 @@ def get_booking(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    booking = (
+    q = (
         db.query(Booking)
-        .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
-        .options(joinedload(Booking.items), joinedload(Booking.refund_requests))
-        .first()
+        .filter(Booking.id == booking_id)
+        .options(
+            joinedload(Booking.items),
+            joinedload(Booking.refund_requests),
+            joinedload(Booking.payment),
+            joinedload(Booking.user),
+        )
     )
+    if current_user.role == UserRole.customer:
+        q = q.filter(Booking.user_id == current_user.id)
+    booking = q.first()
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
     return _booking_to_response(booking, db)
@@ -884,3 +917,179 @@ def cancel_booking(
             pass
 
     return _booking_to_response(booking, db)
+
+
+# ── Staff & Admin Booking / Payment Management ───────────────────────────────
+
+
+@staff_admin_router.get("/admin/bookings", response_model=List[BookingResponse])
+def list_all_bookings_for_staff_or_admin(
+    response: Response,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    payment_status: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_staff: User = Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    """Administrator & Support Staff: search and inspect all platform bookings with payment & refund summary."""
+    q = (
+        db.query(Booking)
+        .outerjoin(User, User.id == Booking.user_id)
+        .outerjoin(Payment, Payment.booking_id == Booking.id)
+        .options(
+            joinedload(Booking.items),
+            joinedload(Booking.refund_requests),
+            joinedload(Booking.payment),
+            joinedload(Booking.user),
+        )
+        .order_by(Booking.created_at.desc())
+    )
+    if status_filter:
+        q = q.filter(Booking.status == status_filter)
+    if payment_status:
+        q = q.filter(Payment.status == payment_status)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Booking.reference.ilike(term),
+                Booking.contact_email.ilike(term),
+                Booking.contact_mobile.ilike(term),
+                User.full_name.ilike(term),
+                User.email.ilike(term),
+            )
+        )
+    bookings = paginate_query(q, page=page, page_size=page_size, response=response)
+    return [_booking_to_response(b, db) for b in bookings]
+
+
+@staff_admin_router.post("/admin/bookings/{booking_id}/cancel", response_model=BookingResponse)
+def admin_cancel_booking(
+    booking_id: str,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator override: cancel a booking regardless of show cutoff, release seats, and queue refund if paid."""
+    booking = (
+        db.query(Booking)
+        .filter(Booking.id == booking_id)
+        .options(
+            joinedload(Booking.items),
+            joinedload(Booking.payment),
+            joinedload(Booking.refund_requests),
+            joinedload(Booking.user),
+        )
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking.status not in (BookingStatus.pending, BookingStatus.confirmed):
+        raise HTTPException(status_code=409, detail=f"Cannot cancel booking in '{booking.status.value}' state.")
+
+    seat_ids = [item.seat_id for item in booking.items]
+    show_id = booking.items[0].show_id if booking.items else None
+    if show_id and seat_ids:
+        db.query(ShowSeat).filter(
+            ShowSeat.show_id == show_id,
+            ShowSeat.seat_id.in_(seat_ids),
+        ).update(
+            {ShowSeat.status: ShowSeatStatus.available, ShowSeat.booked_by_booking_id: None},
+            synchronize_session=False,
+        )
+
+    booking.status = BookingStatus.cancelled
+    booking.cancelled_at = datetime.now(timezone.utc)
+
+    if booking.payment and booking.payment.status == PaymentStatus.success and not booking.refund_requests:
+        refund_amount = max(0.0, round(booking.ticket_amount - booking.discount_amount, 2))
+        db.add(RefundRequest(
+            id=str(uuid.uuid4()),
+            booking_id=booking.id,
+            amount=refund_amount,
+            status=RefundStatus.pending,
+            reason="Administrator cancellation",
+        ))
+
+    record_activity(
+        db,
+        actor=current_admin,
+        action="booking.admin_cancelled",
+        entity_type="booking",
+        entity_id=booking.id,
+        summary=f"Admin cancelled booking {booking.reference}",
+    )
+    db.commit()
+    db.refresh(booking)
+    return _booking_to_response(booking, db)
+
+
+@staff_admin_router.get("/admin/payments", response_model=List[AdminPaymentResponse])
+def list_all_payments_for_staff_or_admin(
+    response: Response,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_staff: User = Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    """Administrator & Support Staff: list payment records with Razorpay order/payment IDs and booking metadata."""
+    q = (
+        db.query(Payment)
+        .join(Booking, Booking.id == Payment.booking_id)
+        .outerjoin(User, User.id == Booking.user_id)
+        .options(
+            joinedload(Payment.booking).joinedload(Booking.user),
+            joinedload(Payment.booking).joinedload(Booking.items),
+        )
+        .order_by(Payment.created_at.desc())
+    )
+    if status_filter:
+        q = q.filter(Payment.status == status_filter)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Payment.razorpay_order_id.ilike(term),
+                Payment.razorpay_payment_id.ilike(term),
+                Booking.reference.ilike(term),
+                Booking.contact_email.ilike(term),
+                User.full_name.ilike(term),
+            )
+        )
+    payments = paginate_query(q, page=page, page_size=page_size, response=response)
+    results = []
+    for p in payments:
+        bk = p.booking
+        movie_title = None
+        if bk and bk.items:
+            sh = db.query(Show).options(joinedload(Show.movie)).filter(Show.id == bk.items[0].show_id).first()
+            if sh and sh.movie:
+                movie_title = sh.movie.title
+        usr = bk.user if bk else None
+        results.append(
+            AdminPaymentResponse(
+                id=p.id,
+                booking_id=p.booking_id,
+                booking_reference=bk.reference if bk else None,
+                booking_status=bk.status.value if bk and hasattr(bk.status, "value") else (str(bk.status) if bk else None),
+                customer_id=bk.user_id if bk else None,
+                customer_name=usr.full_name if usr else None,
+                customer_email=usr.email if usr else (bk.contact_email if bk else None),
+                movie_title=movie_title,
+                amount=p.amount,
+                currency=p.currency,
+                status=p.status.value if hasattr(p.status, "value") else str(p.status),
+                payment_method=bk.payment_method if bk else None,
+                razorpay_order_id=p.razorpay_order_id,
+                razorpay_payment_id=p.razorpay_payment_id,
+                signature_verified=bool(p.signature_verified),
+                is_simulated=bool(p.is_simulated),
+                failure_reason=p.failure_reason,
+                created_at=p.created_at,
+                updated_at=p.updated_at,
+            )
+        )
+    return results

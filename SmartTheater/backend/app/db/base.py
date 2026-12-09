@@ -23,3 +23,4 @@ from app.models.support_ticket import (  # noqa: F401
     StaffNotification, RulesConfigVersion,
     TicketCategory, TicketPriority, TicketStatus, TicketSentiment,
 )
+from app.models.activity_log import ActivityLog  # noqa: F401
