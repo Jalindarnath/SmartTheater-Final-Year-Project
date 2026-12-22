@@ -14,7 +14,7 @@ import { api, setStoredToken } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatISTDateTime } from '../utils/formatters';
 
-const CITIES = ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Chennai'];
+const CITIES = ['Nashik', 'Pune', 'Mumbai', 'Chhatrapati Sambhajinagar', 'Nagpur'];
 const LANGUAGES = ['English', 'Hindi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
 const GENRE_OPTIONS = ['Sci-Fi', 'Action', 'Thriller', 'Drama', 'Romance', 'Adventure', 'Mystery', 'Comedy'];
 
@@ -27,7 +27,7 @@ export default function ProfilePage() {
   const [profileSaving, setProfileSaving] = useState(false);
 
   const [prefs, setPrefs] = useState({
-    preferred_city: 'Bengaluru',
+    preferred_city: 'Nashik',
     preferred_language: 'English',
     favourite_genres: [],
     notify_email: true,
@@ -61,7 +61,7 @@ export default function ProfilePage() {
         setFullName(me.full_name || '');
         setMobile(me.mobile || '');
         setPrefs({
-          preferred_city: prefRes.preferred_city || 'Bengaluru',
+          preferred_city: prefRes.preferred_city || 'Nashik',
           preferred_language: prefRes.preferred_language || 'English',
           favourite_genres: Array.isArray(prefRes.favourite_genres) ? prefRes.favourite_genres : [],
           notify_email: Boolean(prefRes.notify_email),
@@ -350,7 +350,7 @@ export default function ProfilePage() {
                   </label>
                   <select
                     id="pref-city"
-                    value={prefs.preferred_city || 'Bengaluru'}
+                    value={prefs.preferred_city || 'Nashik'}
                     onChange={(e) => setPrefs((p) => ({ ...p, preferred_city: e.target.value }))}
                     style={{
                       width: '100%',

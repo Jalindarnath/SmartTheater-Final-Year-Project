@@ -10,9 +10,9 @@ def _login(client, email: str, password: str) -> dict:
 
 
 def test_admin_panel_crud_pricing_sync_customers_and_activity_logs(client):
-    admin_hdr = _login(client, "priya.mehta@smarttheater.in", "Admin@1234")
-    staff_hdr = _login(client, "meera.nair@smarttheater.in", "Staff@1234")
-    cust_hdr = _login(client, "arjun.shah@gmail.com", "Demo@1234")
+    admin_hdr = _login(client, "prajakta.deshmukh@smarttheater.in", "Admin@1234")
+    staff_hdr = _login(client, "sayali.kulkarni@smarttheater.in", "Staff@1234")
+    cust_hdr = _login(client, "siddharth.joshi@gmail.com", "Demo@1234")
 
     # 1. Customer & Support Staff blocked from admin-only endpoints
     assert client.get("/api/admin/customers", headers=cust_hdr).status_code == 403
@@ -88,9 +88,9 @@ def test_admin_panel_crud_pricing_sync_customers_and_activity_logs(client):
 
 
 def test_support_staff_can_inspect_bookings_payments_and_enriched_refunds(client):
-    admin_hdr = _login(client, "priya.mehta@smarttheater.in", "Admin@1234")
-    staff_hdr = _login(client, "meera.nair@smarttheater.in", "Staff@1234")
-    cust_hdr = _login(client, "arjun.shah@gmail.com", "Demo@1234")
+    admin_hdr = _login(client, "prajakta.deshmukh@smarttheater.in", "Admin@1234")
+    staff_hdr = _login(client, "sayali.kulkarni@smarttheater.in", "Staff@1234")
+    cust_hdr = _login(client, "siddharth.joshi@gmail.com", "Demo@1234")
 
     # Customer cannot list all bookings or payments
     assert client.get("/api/admin/bookings", headers=cust_hdr).status_code == 403
@@ -114,7 +114,7 @@ def test_support_staff_can_inspect_bookings_payments_and_enriched_refunds(client
         json={
             "show_id": target_show["id"],
             "seat_ids": [avail["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
         },
         headers=cust_hdr,
@@ -148,8 +148,8 @@ def test_support_staff_can_inspect_bookings_payments_and_enriched_refunds(client
     assert refunds_res.status_code == 200
     match = next(r for r in refunds_res.json() if r["booking_id"] == booking["id"])
     assert match["booking_reference"] == booking["reference"]
-    assert match["customer_email"] == "arjun.shah@gmail.com"
-    assert match["customer_name"] == "Arjun Shah"
+    assert match["customer_email"] == "siddharth.joshi@gmail.com"
+    assert match["customer_name"] == "Siddharth Joshi"
 
     # Admin can inspect activity logs after refund approval
     assert client.patch(

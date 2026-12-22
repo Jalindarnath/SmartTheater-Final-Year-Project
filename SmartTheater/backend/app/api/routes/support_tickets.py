@@ -34,11 +34,8 @@ from app.schemas import (
 from app.api.dependencies import get_current_user, get_optional_user, require_staff
 from app.ml import predict as ml_predict
 from app.services.routing_service import determine_routing
-<<<<<<< HEAD
+
 from app.services.gemini_service import analyze_ticket_with_gemini
-=======
-from app.utils.pagination import paginate_query
->>>>>>> ef01bcd8b9d3306d3ede30cb257f0636be9adeae
 
 router = APIRouter(prefix="/support-tickets", tags=["Support Tickets"])
 

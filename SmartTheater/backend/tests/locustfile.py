@@ -17,7 +17,7 @@ class TheaterGuestAndCustomer(HttpUser):
     def on_start(self) -> None:
         resp = self.client.post(
             "/api/auth/login",
-            json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+            json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
         )
         self.token = resp.json().get("access_token") if resp.status_code == 200 else None
         self.headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}

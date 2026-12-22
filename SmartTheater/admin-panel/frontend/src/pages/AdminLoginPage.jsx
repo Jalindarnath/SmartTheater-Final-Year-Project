@@ -84,7 +84,7 @@ export default function AdminLoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="priya.mehta@smarttheater.in"
+                placeholder="prajakta.deshmukh@smarttheater.in"
                 className="input-field"
                 style={{ paddingLeft: '36px' }}
               />
@@ -130,7 +130,7 @@ export default function AdminLoginPage() {
                 className="btn-outline"
                 style={{ padding: '4px 10px', fontSize: '0.76rem' }}
                 onClick={() => {
-                  setEmail('priya.mehta@smarttheater.in');
+                  setEmail('prajakta.deshmukh@smarttheater.in');
                   setPassword('Admin@1234');
                 }}
               >

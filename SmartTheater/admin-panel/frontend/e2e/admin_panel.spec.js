@@ -9,15 +9,15 @@ async function adminLogin(page, email, password) {
 
 test.describe('SmartTheater Admin Panel — RBAC & All 12 Modules', () => {
   test('enforces strict Administrator-only RBAC on login', async ({ page }) => {
-    await adminLogin(page, 'arjun.shah@gmail.com', 'Demo@1234');
+    await adminLogin(page, 'siddharth.joshi@gmail.com', 'Demo@1234');
     await expect(page.getByRole('alert')).toContainText('Administrator role required');
 
-    await adminLogin(page, 'meera.nair@smarttheater.in', 'Staff@1234');
+    await adminLogin(page, 'sayali.kulkarni@smarttheater.in', 'Staff@1234');
     await expect(page.getByRole('alert')).toContainText('Administrator role required');
   });
 
   test('Administrator navigates all 12 modules and persists changes to shared PostgreSQL DB', async ({ page }) => {
-    await adminLogin(page, 'priya.mehta@smarttheater.in', 'Admin@1234');
+    await adminLogin(page, 'prajakta.deshmukh@smarttheater.in', 'Admin@1234');
     await page.waitForURL('/');
 
     // 1. Dashboard & Analytics
@@ -28,12 +28,12 @@ test.describe('SmartTheater Admin Panel — RBAC & All 12 Modules', () => {
     // 2. Staff Management
     await page.getByRole('link', { name: 'Staff Management' }).click();
     await page.waitForURL('/staff');
-    await expect(page.getByText('Meera Nair')).toBeVisible();
+    await expect(page.getByText('Sayali Kulkarni')).toBeVisible();
 
     // 3. Movie Management
     await page.getByRole('link', { name: 'Movie Management' }).click();
     await page.waitForURL('/movies');
-    await expect(page.getByText('The Last Orbit')).toBeVisible();
+    await expect(page.getByText('Avengers: Endgame')).toBeVisible();
 
     // 4. Screens & Seats
     await page.getByRole('link', { name: 'Screens & Seats' }).click();
@@ -73,11 +73,11 @@ test.describe('SmartTheater Admin Panel — RBAC & All 12 Modules', () => {
     await page.getByRole('button', { name: 'Save Coupon' }).click();
     await expect(page.getByText(code, { exact: true })).toBeVisible();
 
-    // 10. Customer Management — inspect Arjun Shah
+    // 10. Customer Management — inspect Siddharth Joshi
     await page.getByRole('link', { name: 'Customer Management' }).click();
     await page.waitForURL('/customers');
-    await expect(page.getByText('Arjun Shah')).toBeVisible();
-    const arjunRow = page.locator('tr', { hasText: 'Arjun Shah' });
+    await expect(page.getByText('Siddharth Joshi')).toBeVisible();
+    const arjunRow = page.locator('tr', { hasText: 'Siddharth Joshi' });
     await arjunRow.getByRole('button', { name: 'Inspect' }).click();
     await expect(page.getByRole('dialog', { name: 'Customer 360 detail' })).toBeVisible();
     await page.getByRole('button', { name: 'Close customer drawer' }).click();

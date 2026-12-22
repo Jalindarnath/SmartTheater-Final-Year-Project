@@ -15,7 +15,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
     const staffPage = await staffCtx.newPage();
 
     try {
-      await loginViaUi(custPage, 'arjun.shah@gmail.com', 'Demo@1234');
+      await loginViaUi(custPage, 'siddharth.joshi@gmail.com', 'Demo@1234');
       await custPage.waitForURL('/');
 
       await custPage.goto('/support');
@@ -34,7 +34,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
       await expect(custPage.getByText('View in Staff Workspace Queue')).toHaveCount(0);
 
       // Staff auto-redirects to /support/dashboard and searches/sees the ticket
-      await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
+      await loginViaUi(staffPage, 'sayali.kulkarni@smarttheater.in', 'Staff@1234');
       await staffPage.waitForURL('/support/dashboard');
       const searchBox = staffPage.getByPlaceholder('Search ref, subject, text...');
       await searchBox.fill(subject);
@@ -56,12 +56,12 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
 
     try {
       // 1. Staff logs in first and connects WebSocket on /support/dashboard
-      await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
+      await loginViaUi(staffPage, 'sayali.kulkarni@smarttheater.in', 'Staff@1234');
       await staffPage.waitForURL('/support/dashboard');
       await expect(staffPage.getByTestId('ws-status-indicator')).toContainText('Live', { timeout: 10_000 });
 
       // 2. Customer submits safety-critical ticket
-      await loginViaUi(custPage, 'arjun.shah@gmail.com', 'Demo@1234');
+      await loginViaUi(custPage, 'siddharth.joshi@gmail.com', 'Demo@1234');
       await custPage.waitForURL('/');
       await custPage.goto('/support');
 
@@ -112,7 +112,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
   });
 
   test('(c) Customer is refused on /support/dashboard, /staff/tickets and /staff/refunds', async ({ page }) => {
-    await loginViaUi(page, 'arjun.shah@gmail.com', 'Demo@1234');
+    await loginViaUi(page, 'siddharth.joshi@gmail.com', 'Demo@1234');
     await page.waitForURL('/');
 
     await page.goto('/support/dashboard');
@@ -138,7 +138,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
       // Seed a paid confirmed booking via MOCK_PAYMENTS=true backend on port 8100
       const apiBase = 'http://127.0.0.1:8100/api';
       const loginRes = await request.post(`${apiBase}/auth/login`, {
-        data: { email: 'arjun.shah@gmail.com', password: 'Demo@1234' },
+        data: { email: 'siddharth.joshi@gmail.com', password: 'Demo@1234' },
       });
       const { access_token: custTok } = await loginRes.json();
       const headers = { Authorization: `Bearer ${custTok}` };
@@ -161,7 +161,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
         data: {
           show_id: targetShow.id,
           seat_ids: [avail.id],
-          contact_email: 'arjun.shah@gmail.com',
+          contact_email: 'siddharth.joshi@gmail.com',
           contact_mobile: '+919876543210',
         },
       });
@@ -175,7 +175,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
       expect(mockPayRes.ok()).toBeTruthy();
 
       // Customer cancels booking in UI -> creates Pending RefundRequest
-      await loginViaUi(custPage, 'arjun.shah@gmail.com', 'Demo@1234');
+      await loginViaUi(custPage, 'siddharth.joshi@gmail.com', 'Demo@1234');
       await custPage.waitForURL('/');
       await custPage.goto('/my-bookings');
       await expect(custPage.getByText(booking.reference)).toBeVisible({ timeout: 10_000 });
@@ -188,7 +188,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
       await expect(custPage.getByRole('status')).toContainText(/pending staff approval/i);
 
       // Staff logs in -> auto-redirects to /support/dashboard -> inspects Bookings & Payments -> switches to Refund Requests -> approves
-      await loginViaUi(staffPage, 'meera.nair@smarttheater.in', 'Staff@1234');
+      await loginViaUi(staffPage, 'sayali.kulkarni@smarttheater.in', 'Staff@1234');
       await staffPage.waitForURL('/support/dashboard');
       await staffPage.getByRole('button', { name: 'Bookings & Payments' }).click();
       await expect(staffPage.getByText(booking.reference).first()).toBeVisible({ timeout: 10_000 });
@@ -219,7 +219,7 @@ test.describe('Steps 8 & 9 — Support Hub, Staff Workspace & Refunds', () => {
     const shows = await (await request.get(`http://127.0.0.1:8100/api/movies/${movies[0].id}/shows`)).json();
     const showId = shows[shows.length - 1].id;
 
-    await loginViaUi(page, 'arjun.shah@gmail.com', 'Demo@1234');
+    await loginViaUi(page, 'siddharth.joshi@gmail.com', 'Demo@1234');
     await page.waitForURL('/');
 
     await page.goto(`/booking/seats/${showId}`);

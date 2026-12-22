@@ -22,8 +22,8 @@ class Theater(Base):
     __tablename__ = "theaters"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    name = Column(String(200), nullable=False)           # e.g., "Cinepolis · Nexus Shantiniketan"
-    location = Column(String(200), nullable=False)       # e.g., "Whitefield, Bengaluru"
+    name = Column(String(200), nullable=False)           # e.g., "PVR · City Centre Mall"
+    location = Column(String(200), nullable=False)       # e.g., "Untwadi Road, Nashik"
     distance_km = Column(Float, nullable=True)           # from city center or user reference
     is_active = Column(Boolean, default=True)
 

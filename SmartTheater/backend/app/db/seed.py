@@ -3,7 +3,7 @@ Idempotent database seed script.
 
 Creates/updates demo data for SmartTheater:
 - 4 SRS users: 1 admin, 1 support_staff, 2 customers (bcrypt cost 12)
-- 4 movies (The Last Orbit, Velocity, Midnight in Kyoto, The Wild Within) + MovieEmbeddings
+- 4 Marvel movies (Avengers: Endgame, Spider-Man: No Way Home, Doctor Strange in the Multiverse of Madness, Guardians of the Galaxy Vol. 3) + MovieEmbeddings
 - 2 theaters, 4 screens, physical Seat grids
 - Shows scheduled RELATIVE TO NOW across the next 7 days for ALL 4 movies
 - ShowSeat rows for every show and screen seat
@@ -267,32 +267,32 @@ def seed(db_session=None):
         # ── 1. SRS Users (1 admin, 1 support_staff, 2 customers) ──
         admin = _get_or_create_user(
             db,
-            full_name="Priya Mehta",
-            email="priya.mehta@smarttheater.in",
+            full_name="Prajakta Deshmukh",
+            email="prajakta.deshmukh@smarttheater.in",
             mobile="+917654321098",
             password="Admin@1234",
             role=UserRole.admin,
         )
         support_staff = _get_or_create_user(
             db,
-            full_name="Meera Nair",
-            email="meera.nair@smarttheater.in",
+            full_name="Sayali Kulkarni",
+            email="sayali.kulkarni@smarttheater.in",
             mobile="+918765432109",
             password="Staff@1234",
             role=UserRole.support_staff,
         )
         customer_1 = _get_or_create_user(
             db,
-            full_name="Arjun Shah",
-            email="arjun.shah@gmail.com",
+            full_name="Siddharth Joshi",
+            email="siddharth.joshi@gmail.com",
             mobile="+919876543210",
             password="Demo@1234",
             role=UserRole.customer,
         )
         customer_2 = _get_or_create_user(
             db,
-            full_name="Riya Patel",
-            email="riya.patel@gmail.com",
+            full_name="Rutuja Patil",
+            email="rutuja.patil@gmail.com",
             mobile="+919876501234",
             password="Demo@1234",
             role=UserRole.customer,
@@ -301,79 +301,78 @@ def seed(db_session=None):
         # ── 2. Movies + MovieEmbeddings ───────────────────────────
         movie_specs = [
             {
-                "title": "The Last Orbit",
+                "title": "Avengers: Endgame",
                 "description": (
-                    "When a distress signal arrives from the edge of the solar system, "
-                    "a lone astronaut must choose between returning home and uncovering "
-                    "a secret that could change humanity forever."
+                    "After the devastating events of Infinity War, the remaining Avengers assemble "
+                    "once more to reverse Thanos's actions and restore balance to the universe."
                 ),
-                "genre": "Sci-fi, Adventure",
+                "genre": "Sci-fi, Action, Adventure",
                 "language": "English",
-                "duration_minutes": 138,
-                "rating": 9.1,
-                "rating_count": 2400,
+                "duration_minutes": 181,
+                "rating": 9.2,
+                "rating_count": 4800,
                 "certification": "U/A 13+",
-                "director": "Maya Reynolds",
-                "cast": "Ethan Cole, Naomi Park, Idris Vale",
+                "director": "Anthony Russo, Joe Russo",
+                "cast": "Robert Downey Jr., Chris Evans, Scarlett Johansson",
                 "format": "IMAX 2D",
-                "poster_url": "/images/last_orbit.jpg",
+                "poster_url": "/images/avengers_endgame.jpg",
                 "is_active": True,
                 "critics_choice": True,
             },
             {
-                "title": "Velocity",
+                "title": "Spider-Man: No Way Home",
                 "description": (
-                    "A high-octane thriller where a former race driver must outwit "
-                    "an international crime syndicate across three continents."
+                    "With Spider-Man's identity revealed, Peter Parker asks Doctor Strange for help. "
+                    "When a spell goes wrong, dangerous foes from other worlds start to appear."
                 ),
-                "genre": "Action, Thriller",
-                "language": "English",
-                "duration_minutes": 115,
-                "rating": 8.6,
-                "rating_count": 1800,
-                "certification": "U/A 16+",
-                "director": "Sam Ortiz",
-                "cast": "Jake Morrison, Aisha Patel",
-                "format": "Dolby Atmos",
-                "poster_url": "/images/velocity.jpg",
-                "is_active": True,
-                "critics_choice": False,
-            },
-            {
-                "title": "Midnight in Kyoto",
-                "description": (
-                    "A quiet drama about two strangers who meet during a power outage "
-                    "in Kyoto and discover unexpected connections across different lives."
-                ),
-                "genre": "Drama, Romance",
-                "language": "Japanese",
-                "duration_minutes": 98,
-                "rating": 8.4,
-                "rating_count": 950,
-                "certification": "U/A 13+",
-                "director": "Hana Mori",
-                "cast": "Yuki Tanaka, Kenji Ito",
-                "format": "2D",
-                "poster_url": "/images/midnight_kyoto.jpg",
-                "is_active": True,
-                "critics_choice": False,
-            },
-            {
-                "title": "The Wild Within",
-                "description": (
-                    "An adventurer documents the last untouched wilderness on Earth, "
-                    "revealing both its breathtaking beauty and the forces threatening it."
-                ),
-                "genre": "Adventure, Documentary",
-                "language": "English",
-                "duration_minutes": 106,
+                "genre": "Action, Adventure, Sci-fi",
+                "language": "Hindi",
+                "duration_minutes": 148,
                 "rating": 8.8,
-                "rating_count": 1100,
-                "certification": "U",
-                "director": "Lena Brooks",
-                "cast": "Marco Vieri, Elena Sousa",
+                "rating_count": 3600,
+                "certification": "U/A 13+",
+                "director": "Jon Watts",
+                "cast": "Tom Holland, Zendaya, Benedict Cumberbatch",
+                "format": "Dolby Atmos",
+                "poster_url": "/images/spiderman_no_way_home.jpg",
+                "is_active": True,
+                "critics_choice": False,
+            },
+            {
+                "title": "Doctor Strange in the Multiverse of Madness",
+                "description": (
+                    "Doctor Strange traverses the mind-bending and dangerous alternate realities "
+                    "of the Multiverse to confront a mysterious new adversary."
+                ),
+                "genre": "Adventure, Sci-fi, Action",
+                "language": "English",
+                "duration_minutes": 126,
+                "rating": 8.4,
+                "rating_count": 2900,
+                "certification": "U/A 13+",
+                "director": "Sam Raimi",
+                "cast": "Benedict Cumberbatch, Elizabeth Olsen, Xochitl Gomez",
                 "format": "2D",
-                "poster_url": "/images/wild_within.jpg",
+                "poster_url": "/images/doctor_strange_mom.jpg",
+                "is_active": True,
+                "critics_choice": False,
+            },
+            {
+                "title": "Guardians of the Galaxy Vol. 3",
+                "description": (
+                    "Still reeling from the loss of Gamora, Peter Quill rallies his team around him "
+                    "on a dangerous mission to save Rocket's life and defend the universe."
+                ),
+                "genre": "Sci-fi, Adventure, Comedy",
+                "language": "English",
+                "duration_minutes": 150,
+                "rating": 8.9,
+                "rating_count": 3100,
+                "certification": "U/A 13+",
+                "director": "James Gunn",
+                "cast": "Chris Pratt, Zoe Saldana, Dave Bautista",
+                "format": "2D",
+                "poster_url": "/images/guardians_vol_3.jpg",
                 "is_active": True,
                 "critics_choice": False,
             },
@@ -383,14 +382,14 @@ def seed(db_session=None):
         # ── 3. Theaters, Screens & Physical Seats ─────────────────
         cinepolis = _get_or_create_theater(
             db,
-            name="Cinepolis · Nexus Shantiniketan",
-            location="Whitefield, Bengaluru",
+            name="PVR · City Centre Mall",
+            location="Untwadi Road, Nashik",
             distance_km=3.2,
         )
         pvr = _get_or_create_theater(
             db,
-            name="PVR · Phoenix Marketcity",
-            location="Mahadevapura, Bengaluru",
+            name="INOX · College Road",
+            location="College Road, Nashik",
             distance_km=5.8,
         )
 
@@ -422,12 +421,12 @@ def seed(db_session=None):
         # Ensure each movie has upcoming shows across the next 7 days relative to now,
         # only creating if that movie doesn't already have upcoming shows in the 7-day window.
         schedule_plan = [
-            (movies["The Last Orbit"], screen03, seats_03, 220.0, 320.0, [(10, 45), (19, 30)]),
-            (movies["The Last Orbit"], screen01_pvr, seats_01_pvr, 220.0, 320.0, [(16, 0)]),
-            (movies["Velocity"], screen02_cin, seats_02_cin, 180.0, 280.0, [(12, 0), (21, 0)]),
-            (movies["Midnight in Kyoto"], screen02_pvr, seats_02_pvr, 190.0, 290.0, [(14, 15), (20, 15)]),
-            (movies["The Wild Within"], screen02_cin, seats_02_cin, 200.0, 300.0, [(15, 30)]),
-            (movies["The Wild Within"], screen02_pvr, seats_02_pvr, 200.0, 300.0, [(11, 30)]),
+            (movies["Avengers: Endgame"], screen03, seats_03, 220.0, 320.0, [(10, 45), (19, 30)]),
+            (movies["Avengers: Endgame"], screen01_pvr, seats_01_pvr, 220.0, 320.0, [(16, 0)]),
+            (movies["Spider-Man: No Way Home"], screen02_cin, seats_02_cin, 180.0, 280.0, [(12, 0), (21, 0)]),
+            (movies["Doctor Strange in the Multiverse of Madness"], screen02_pvr, seats_02_pvr, 190.0, 290.0, [(14, 15), (20, 15)]),
+            (movies["Guardians of the Galaxy Vol. 3"], screen02_cin, seats_02_cin, 200.0, 300.0, [(15, 30)]),
+            (movies["Guardians of the Galaxy Vol. 3"], screen02_pvr, seats_02_pvr, 200.0, 300.0, [(11, 30)]),
         ]
 
         created_shows_by_movie: dict[str, list[Show]] = {}
@@ -492,7 +491,7 @@ def seed(db_session=None):
         # ── 6. Demo Confirmed Booking + Payment ───────────────────
         demo_booking_ref = "ST-261016-0842"
         if not db.query(Booking).filter(Booking.reference == demo_booking_ref).first():
-            orbit_shows = created_shows_by_movie.get("The Last Orbit", [])
+            orbit_shows = created_shows_by_movie.get("Avengers: Endgame", [])
             demo_show = orbit_shows[0] if orbit_shows else None
             h7_seat = next((s for s in seats_03 if s.seat_label == "H7"), None)
             h8_seat = next((s for s in seats_03 if s.seat_label == "H8"), None)
@@ -511,7 +510,7 @@ def seed(db_session=None):
                     contact_email=customer_1.email,
                     contact_mobile=customer_1.mobile,
                     payment_method="upi",
-                    upi_id="arjun.shah@okhdfcbank",
+                    upi_id="siddharth.joshi@okhdfcbank",
                     created_at=now - timedelta(hours=2),
                 ))
                 db.flush()
@@ -591,8 +590,8 @@ def seed(db_session=None):
             {
                 "reference": "ST-1046",
                 "customer_id": None,
-                "customer_name": "Dev Menon",
-                "customer_email": "dev.menon@gmail.com",
+                "customer_name": "Omkar Shinde",
+                "customer_email": "omkar.shinde@gmail.com",
                 "related_booking_ref": None,
                 "subject": "Wheelchair access",
                 "description": "Needs wheelchair access and a companion seat for the evening show.",
@@ -612,8 +611,8 @@ def seed(db_session=None):
             {
                 "reference": "ST-1045",
                 "customer_id": None,
-                "customer_name": "Anika Rao",
-                "customer_email": "anika.rao@gmail.com",
+                "customer_name": "Snehal Pawar",
+                "customer_email": "snehal.pawar@gmail.com",
                 "related_booking_ref": None,
                 "subject": "Excellent sound quality",
                 "description": "I just wanted to say the IMAX sound quality at the last screening was incredible. The staff was also very helpful. Thank you!",

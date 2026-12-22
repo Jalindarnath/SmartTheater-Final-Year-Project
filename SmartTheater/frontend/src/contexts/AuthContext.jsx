@@ -7,21 +7,21 @@ const AuthContext = createContext(null);
 export const DEV_PERSONAS = import.meta.env.DEV
   ? {
       customer: {
-        email: 'arjun.shah@gmail.com',
+        email: 'siddharth.joshi@gmail.com',
         password: 'Demo@1234',
-        name: 'Arjun Shah',
+        name: 'Siddharth Joshi',
         role: ROLES.CUSTOMER,
       },
       staff: {
-        email: 'meera.nair@smarttheater.in',
+        email: 'sayali.kulkarni@smarttheater.in',
         password: 'Staff@1234',
-        name: 'Meera Nair',
+        name: 'Sayali Kulkarni',
         role: ROLES.SUPPORT_STAFF,
       },
       admin: {
-        email: 'priya.mehta@smarttheater.in',
+        email: 'prajakta.deshmukh@smarttheater.in',
         password: 'Admin@1234',
-        name: 'Priya Mehta',
+        name: 'Prajakta Deshmukh',
         role: ROLES.ADMINISTRATOR,
       },
     }

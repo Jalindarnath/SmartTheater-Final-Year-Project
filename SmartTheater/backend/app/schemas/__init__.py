@@ -84,7 +84,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 class UserPreferencesPayload(BaseModel):
-    preferred_city: str = Field("Bengaluru", min_length=1, max_length=80)
+    preferred_city: str = Field("Nashik", min_length=1, max_length=80)
     preferred_language: str = Field("English", min_length=1, max_length=60)
     favourite_genres: List[str] = Field(default_factory=list)
     notify_email: bool = True

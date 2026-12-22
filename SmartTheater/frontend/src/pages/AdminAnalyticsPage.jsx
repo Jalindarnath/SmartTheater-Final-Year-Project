@@ -28,44 +28,44 @@ export default function AdminAnalyticsPage() {
   ];
 
   const occupancyMovies = [
-    { name: 'The Last Orbit', percentage: 86 },
-    { name: 'Velocity', percentage: 73 },
-    { name: 'Midnight in Kyoto', percentage: 65 },
-    { name: 'The Wild Within', percentage: 72 },
+    { name: 'Avengers: Endgame', percentage: 86 },
+    { name: 'Spider-Man: No Way Home', percentage: 73 },
+    { name: 'Doctor Strange: MoM', percentage: 65 },
+    { name: 'Guardians Vol. 3', percentage: 72 },
   ];
 
   const moviesTable = [
     {
-      title: 'The Last Orbit',
+      title: 'Avengers: Endgame',
       format: 'English · IMAX 2D',
-      poster: '/images/last_orbit.jpg',
+      poster: '/images/avengers_endgame.jpg',
       bookings: 486,
       revenue: '₹3,11,040',
       occupancy: '86%',
       status: 'Now showing',
     },
     {
-      title: 'Velocity',
-      format: 'English · Dolby Atmos',
-      poster: '/images/velocity.jpg',
+      title: 'Spider-Man: No Way Home',
+      format: 'Hindi · Dolby Atmos',
+      poster: '/images/spiderman_no_way_home.jpg',
       bookings: 312,
       revenue: '₹1,99,680',
       occupancy: '73%',
       status: 'Now showing',
     },
     {
-      title: 'Midnight in Kyoto',
-      format: 'Japanese · 2D',
-      poster: '/images/midnight_kyoto.jpg',
+      title: 'Doctor Strange in the Multiverse of Madness',
+      format: 'English · 2D',
+      poster: '/images/doctor_strange_mom.jpg',
       bookings: 248,
       revenue: '₹1,58,720',
       occupancy: '65%',
       status: 'Now showing',
     },
     {
-      title: 'The Wild Within',
+      title: 'Guardians of the Galaxy Vol. 3',
       format: 'English · 2D',
-      poster: '/images/wild_within.jpg',
+      poster: '/images/guardians_vol_3.jpg',
       bookings: 202,
       revenue: '₹1,29,280',
       occupancy: '72%',

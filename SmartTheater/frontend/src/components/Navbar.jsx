@@ -27,7 +27,7 @@ export default function Navbar() {
   const [locationOpen, setLocationOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [currentCity, setCurrentCity] = useState('Bengaluru');
+  const [currentCity, setCurrentCity] = useState('Nashik');
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/' || location.pathname === '/movies';
@@ -37,7 +37,7 @@ export default function Navbar() {
   const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
   const isAdmin = user?.role === ROLES.ADMINISTRATOR;
 
-  const cities = ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Chennai'];
+  const cities = ['Nashik', 'Pune', 'Mumbai', 'Chhatrapati Sambhajinagar', 'Nagpur'];
 
   const handleLogout = async () => {
     setUserMenuOpen(false);

@@ -87,7 +87,7 @@ def test_srs_roles_and_seed_idempotency(db_session):
     horizon = now + timedelta(days=7, minutes=5)
     movies = db_session.query(Movie).all()
     titles = {m.title for m in movies}
-    assert {"The Last Orbit", "Velocity", "Midnight in Kyoto", "The Wild Within"} == titles
+    assert {"Avengers: Endgame", "Spider-Man: No Way Home", "Doctor Strange in the Multiverse of Madness", "Guardians of the Galaxy Vol. 3"} == titles
 
     for movie in movies:
         assert movie.embedding is not None
@@ -126,15 +126,15 @@ def test_append_only_logs_reject_updates_and_deletes(seeded_db):
 def test_booking_payment_discount_and_refund_flow(client, seeded_db):
     login_res = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     )
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Find Midnight in Kyoto shows
+    # Find Doctor Strange in the Multiverse of Madness shows
     movies = client.get("/api/movies").json()
-    kyoto = next(m for m in movies if m["title"] == "Midnight in Kyoto")
+    kyoto = next(m for m in movies if m["title"] == "Doctor Strange in the Multiverse of Madness")
     shows = client.get(f"/api/movies/{kyoto['id']}/shows").json()
     assert len(shows) > 0
     show_id = shows[-1]["id"]
@@ -158,7 +158,7 @@ def test_booking_payment_discount_and_refund_flow(client, seeded_db):
         json={
             "show_id": show_id,
             "seat_ids": avail_ids,
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
             "payment_method": "upi",
             "upi_id": "arjun.shah@okhdfcbank",
@@ -199,11 +199,11 @@ def test_booking_payment_discount_and_refund_flow(client, seeded_db):
 def test_support_ticket_triage_transitions_and_feedback_log(client, seeded_db):
     cust_login = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()
     staff_login = client.post(
         "/api/auth/login",
-        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+        json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"},
     ).json()
     assert staff_login["role"] == "Support Staff"
 
@@ -269,15 +269,15 @@ def test_support_ticket_triage_transitions_and_feedback_log(client, seeded_db):
 def test_redis_seat_lock_and_conflict(client):
     c1 = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()["access_token"]
     c2 = client.post(
         "/api/auth/login",
-        json={"email": "riya.patel@gmail.com", "password": "Demo@1234"},
+        json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"},
     ).json()["access_token"]
 
     movies = client.get("/api/movies").json()
-    wild = next(m for m in movies if m["title"] == "The Wild Within")
+    wild = next(m for m in movies if m["title"] == "Guardians of the Galaxy Vol. 3")
     show_id = client.get(f"/api/movies/{wild['id']}/shows").json()[0]["id"]
     seats = client.get(f"/api/shows/{show_id}/seats").json()
     target_seat = next(s["id"] for s in seats if s["status"] == "Available")
@@ -382,11 +382,11 @@ def test_phase_a2_token_user_and_legacy_sha256_migration(client, seeded_db):
 def test_phase_a2_booking_uuid_validation_and_analytics_distinct_counts(client, seeded_db):
     cust_token = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()["access_token"]
     staff_token = client.post(
         "/api/auth/login",
-        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+        json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"},
     ).json()["access_token"]
 
     # Reject seat label "H7" (must be UUID)
@@ -396,14 +396,14 @@ def test_phase_a2_booking_uuid_validation_and_analytics_distinct_counts(client, 
         json={
             "show_id": "11111111-1111-1111-1111-111111111111",
             "seat_ids": ["H7"],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
             "payment_method": "upi",
         },
     )
     assert bad_booking.status_code == 422
 
-    # Seeded demo booking has 2 seats (H7, H8 at 320 each = 640 total) for The Last Orbit
+    # Seeded demo booking has 2 seats (H7, H8 at 320 each = 640 total) for Avengers: Endgame
     # Verify analytics counts 1 distinct booking (not 2) and 640.0 revenue (not 1280.0)
     dash = client.get(
         "/api/analytics/dashboard",
@@ -420,7 +420,7 @@ def test_phase_a2_booking_uuid_validation_and_analytics_distinct_counts(client, 
     data = dash.json()
     assert data["total_bookings"] == 1
     assert data["net_revenue"] == 640.0
-    orbit_stat = next(m for m in data["movie_stats"] if m["title"] == "The Last Orbit")
+    orbit_stat = next(m for m in data["movie_stats"] if m["title"] == "Avengers: Endgame")
     assert orbit_stat["bookings"] == 1
     assert orbit_stat["net_revenue"] == 640.0
     assert data["ai_triage_insufficient_data"] is True
@@ -446,7 +446,7 @@ def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db
     # 1. Login & PATCH /auth/me & logout revocation
     login_res = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     )
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
@@ -462,18 +462,18 @@ def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db
 
     # 2. Temporary lockout after 5 failed logins
     for i in range(4):
-        fail = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "WrongPassword"})
+        fail = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "WrongPassword"})
         assert fail.status_code == 401
-    fifth = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "WrongPassword"})
+    fifth = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "WrongPassword"})
     assert fifth.status_code == 423
     # Even valid password is blocked while locked
-    locked_valid = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"})
+    locked_valid = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"})
     assert locked_valid.status_code == 423
 
     # 3. Forgot password & reset password unlocks account
     caplog.clear()
     with caplog.at_level("INFO"):
-        forgot = client.post("/api/auth/forgot-password", json={"email": "riya.patel@gmail.com"})
+        forgot = client.post("/api/auth/forgot-password", json={"email": "rutuja.patil@gmail.com"})
     assert forgot.status_code == 200
     token_line = [rec.message for rec in caplog.records if "valid 30 min):" in rec.message][-1]
     reset_token = token_line.split("valid 30 min): ", 1)[1].strip()
@@ -491,17 +491,17 @@ def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db
     # Login works with new password
     assert client.post(
         "/api/auth/login",
-        json={"email": "riya.patel@gmail.com", "password": "NewDemo@1234"},
+        json={"email": "rutuja.patil@gmail.com", "password": "NewDemo@1234"},
     ).status_code == 200
 
     # 4. Admin staff CRUD & RBAC
     staff_token = client.post(
         "/api/auth/login",
-        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+        json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"},
     ).json()["access_token"]
     admin_token = client.post(
         "/api/auth/login",
-        json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"},
+        json={"email": "prajakta.deshmukh@smarttheater.in", "password": "Admin@1234"},
     ).json()["access_token"]
 
     # Support Staff cannot access /admin/staff
@@ -542,11 +542,11 @@ def test_phase_b1_logout_profile_lockout_reset_and_admin_staff(client, seeded_db
     # Customer isolation on bookings & tickets
     arjun_token = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()["access_token"]
     riya_token = client.post(
         "/api/auth/login",
-        json={"email": "riya.patel@gmail.com", "password": "NewDemo@1234"},
+        json={"email": "rutuja.patil@gmail.com", "password": "NewDemo@1234"},
     ).json()["access_token"]
     arjun_bookings = client.get("/api/bookings", headers={"Authorization": f"Bearer {arjun_token}"}).json()
     assert len(arjun_bookings) >= 1
@@ -569,15 +569,15 @@ def test_phase_b2_movies_semantic_screens_shows_block_and_discounts(client, seed
 
     admin_token = client.post(
         "/api/auth/login",
-        json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"},
+        json={"email": "prajakta.deshmukh@smarttheater.in", "password": "Admin@1234"},
     ).json()["access_token"]
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     # 1. Public filters (q, language, screen, date)
-    jp = client.get("/api/movies?language=Japanese").json()
-    assert len(jp) == 1 and jp[0]["title"] == "Midnight in Kyoto"
+    hi = client.get("/api/movies?language=Hindi").json()
+    assert len(hi) == 1 and hi[0]["title"] == "Spider-Man: No Way Home"
     imax = client.get("/api/movies?screen=IMAX").json()
-    assert any(m["title"] == "The Last Orbit" for m in imax)
+    assert any(m["title"] == "Avengers: Endgame" for m in imax)
     tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
     by_date = client.get(f"/api/movies?date={tomorrow}").json()
     assert len(by_date) == 4
@@ -696,17 +696,17 @@ def test_phase_b3_atomic_redis_locks_rollback_expiry_and_concurrency(client, see
 
     c1 = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()
     c2 = client.post(
         "/api/auth/login",
-        json={"email": "riya.patel@gmail.com", "password": "Demo@1234"},
+        json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"},
     ).json()
     h1 = {"Authorization": f"Bearer {c1['access_token']}"}
     h2 = {"Authorization": f"Bearer {c2['access_token']}"}
 
     movies = client.get("/api/movies").json()
-    kyoto = next(m for m in movies if m["title"] == "Midnight in Kyoto")
+    kyoto = next(m for m in movies if m["title"] == "Doctor Strange in the Multiverse of Madness")
     show_id = client.get(f"/api/movies/{kyoto['id']}/shows").json()[0]["id"]
     seats = client.get(f"/api/shows/{show_id}/seats").json()
     s1, s2, s3 = seats[0], seats[1], seats[2]
@@ -796,22 +796,22 @@ def test_phase_b4_razorpay_order_verify_webhook_ticket_late_payment_and_refund_a
 
     c1 = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()
     c2 = client.post(
         "/api/auth/login",
-        json={"email": "riya.patel@gmail.com", "password": "Demo@1234"},
+        json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"},
     ).json()
     staff = client.post(
         "/api/auth/login",
-        json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+        json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"},
     ).json()
     h1 = {"Authorization": f"Bearer {c1['access_token']}"}
     h2 = {"Authorization": f"Bearer {c2['access_token']}"}
     hs = {"Authorization": f"Bearer {staff['access_token']}"}
 
     movies = client.get("/api/movies").json()
-    wild = next(m for m in movies if m["title"] == "The Wild Within")
+    wild = next(m for m in movies if m["title"] == "Guardians of the Galaxy Vol. 3")
     show_id = client.get(f"/api/movies/{wild['id']}/shows").json()[-1]["id"]
     seats = client.get(f"/api/shows/{show_id}/seats").json()
     s1, s2 = seats[0], seats[1]
@@ -823,7 +823,7 @@ def test_phase_b4_razorpay_order_verify_webhook_ticket_late_payment_and_refund_a
         json={
             "show_id": show_id,
             "seat_ids": [s1["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
         },
     )
@@ -837,7 +837,7 @@ def test_phase_b4_razorpay_order_verify_webhook_ticket_late_payment_and_refund_a
         json={
             "show_id": show_id,
             "seat_ids": [s1["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
         },
     ).json()
@@ -911,7 +911,7 @@ def test_phase_b4_razorpay_order_verify_webhook_ticket_late_payment_and_refund_a
         json={
             "show_id": show_id,
             "seat_ids": [s2["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
         },
     ).json()
@@ -1072,10 +1072,10 @@ def test_phase_b5_state_machine_gemini_fallback_admin_ops_and_ws(client, seeded_
     from app.tickets.rules import load_rules, save_rules
     from app.tickets.service import sweep_tickets_sla_and_autoclose
 
-    c1 = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
-    c2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
-    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
-    admin = client.post("/api/auth/login", json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"}).json()
+    c1 = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"}).json()
+    c2 = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"}).json()
+    admin = client.post("/api/auth/login", json={"email": "prajakta.deshmukh@smarttheater.in", "password": "Admin@1234"}).json()
 
     h1 = {"Authorization": f"Bearer {c1['access_token']}"}
     h2 = {"Authorization": f"Bearer {c2['access_token']}"}
@@ -1234,8 +1234,8 @@ def test_phase_b5_state_machine_gemini_fallback_admin_ops_and_ws(client, seeded_
 def test_phase_b6_analytics_revpas_routing_sla_trend_and_csv_export(client):
     from datetime import datetime, timedelta, timezone
 
-    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
-    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+    cust = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"}).json()
     hc = {"Authorization": f"Bearer {cust['access_token']}"}
     hs = {"Authorization": f"Bearer {staff['access_token']}"}
 
@@ -1302,7 +1302,7 @@ def test_phase_10_readiness_encryption_privacy_rate_limit_and_prod_guards(client
         seat_lock_service.set_redis_client(fake_redis)
 
     # 2. Raw ticket text is encrypted at rest and purged past retention
-    login = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    login = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"}).json()
     hr = {"Authorization": f"Bearer {login['access_token']}"}
     t_res = client.post(
         "/api/support-tickets",
@@ -1328,7 +1328,7 @@ def test_phase_10_readiness_encryption_privacy_rate_limit_and_prod_guards(client
     # 3. GDPR export and anonymization (DELETE /auth/me)
     exp = client.get("/api/auth/me/export", headers=hr)
     assert exp.status_code == 200
-    assert exp.json()["user"]["email"] == "riya.patel@gmail.com"
+    assert exp.json()["user"]["email"] == "rutuja.patil@gmail.com"
     assert len(exp.json()["support_tickets"]) >= 1
 
     deleted = client.delete("/api/auth/me", headers=hr)
@@ -1353,8 +1353,8 @@ def test_phase_10_readiness_encryption_privacy_rate_limit_and_prod_guards(client
     live_settings.RATELIMIT_LOGIN_PER_MIN = 3
     try:
         for _ in range(3):
-            client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"})
-        limited = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"})
+            client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"})
+        limited = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"})
         assert limited.status_code == 429
         assert limited.json()["error"]["code"] == "RATE_LIMITED"
         assert "Retry-After" in limited.headers
@@ -1371,12 +1371,12 @@ def test_postgres_booking_lifecycle_and_20_parallel_bookings(client, seeded_db):
 
     login = client.post(
         "/api/auth/login",
-        json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+        json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
     ).json()
     headers = {"Authorization": f"Bearer {login['access_token']}"}
 
     movies = client.get("/api/movies").json()
-    wild = next(m for m in movies if m["title"] == "The Wild Within")
+    wild = next(m for m in movies if m["title"] == "Guardians of the Galaxy Vol. 3")
     shows = client.get(f"/api/movies/{wild['id']}/shows").json()
     show_id = shows[-1]["id"]
     seats = [s for s in client.get(f"/api/shows/{show_id}/seats").json() if s["status"] == "Available"]
@@ -1395,7 +1395,7 @@ def test_postgres_booking_lifecycle_and_20_parallel_bookings(client, seeded_db):
         json={
             "show_id": show_id,
             "seat_ids": [s1["id"], s2["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
             "payment_method": "upi",
         },
@@ -1437,7 +1437,7 @@ def test_postgres_booking_lifecycle_and_20_parallel_bookings(client, seeded_db):
             json={
                 "show_id": show_id,
                 "seat_ids": [s3["id"]],
-                "contact_email": "arjun.shah@gmail.com",
+                "contact_email": "siddharth.joshi@gmail.com",
                 "contact_mobile": "+919876543210",
                 "payment_method": "upi",
             },
@@ -1512,12 +1512,12 @@ def test_real_uvicorn_websocket_staff_live_push(seeded_db, tmp_path):
 
         staff_tok = httpx.post(
             f"{base_url}/auth/login",
-            json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"},
+            json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"},
             timeout=5.0,
         ).json()["access_token"]
         cust_tok = httpx.post(
             f"{base_url}/auth/login",
-            json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"},
+            json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"},
             timeout=5.0,
         ).json()["access_token"]
 
@@ -1567,7 +1567,7 @@ def test_payment_modes_mock_pay_and_shows_date_filter(client):
     from app.core.config import settings
     from app.services import payment_service
 
-    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
+    cust = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"}).json()
     headers = {"Authorization": f"Bearer {cust['access_token']}"}
 
     movies = client.get("/api/movies").json()
@@ -1605,7 +1605,7 @@ def test_payment_modes_mock_pay_and_shows_date_filter(client):
             json={
                 "show_id": show_id,
                 "seat_ids": [s1["id"]],
-                "contact_email": "arjun.shah@gmail.com",
+                "contact_email": "siddharth.joshi@gmail.com",
                 "contact_mobile": "+919876543210",
             },
         ).json()
@@ -1629,7 +1629,7 @@ def test_payment_modes_mock_pay_and_shows_date_filter(client):
             json={
                 "show_id": show_id,
                 "seat_ids": [s2["id"]],
-                "contact_email": "arjun.shah@gmail.com",
+                "contact_email": "siddharth.joshi@gmail.com",
                 "contact_mobile": "+919876543210",
             },
         ).json()
@@ -1657,9 +1657,9 @@ def test_payment_modes_mock_pay_and_shows_date_filter(client):
 
 
 def test_customer_refund_visibility_and_refunds_mine(client):
-    c1 = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
-    c2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
-    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
+    c1 = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"}).json()
+    c2 = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"}).json()
 
     h1 = {"Authorization": f"Bearer {c1['access_token']}"}
     h2 = {"Authorization": f"Bearer {c2['access_token']}"}
@@ -1676,7 +1676,7 @@ def test_customer_refund_visibility_and_refunds_mine(client):
         json={
             "show_id": show_id,
             "seat_ids": [seat["id"]],
-            "contact_email": "arjun.shah@gmail.com",
+            "contact_email": "siddharth.joshi@gmail.com",
             "contact_mobile": "+919876543210",
         },
     ).json()
@@ -1723,8 +1723,8 @@ def test_customer_refund_visibility_and_refunds_mine(client):
 
 
 def test_account_change_password_preferences_and_export(client):
-    sess1 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
-    sess2 = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "Demo@1234"}).json()
+    sess1 = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"}).json()
+    sess2 = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "Demo@1234"}).json()
     h1 = {"Authorization": f"Bearer {sess1['access_token']}"}
     h2 = {"Authorization": f"Bearer {sess2['access_token']}"}
 
@@ -1737,7 +1737,7 @@ def test_account_change_password_preferences_and_export(client):
         "/api/auth/me/preferences",
         headers=h1,
         json={
-            "preferred_city": "Bengaluru",
+            "preferred_city": "Nashik",
             "preferred_language": "Hindi",
             "favourite_genres": ["Sci-Fi", "Thriller"],
             "notify_email": True,
@@ -1746,7 +1746,7 @@ def test_account_change_password_preferences_and_export(client):
         },
     )
     assert prefs1.status_code == 200
-    assert prefs1.json()["preferred_city"] == "Bengaluru"
+    assert prefs1.json()["preferred_city"] == "Nashik"
     assert prefs1.json()["favourite_genres"] == ["Sci-Fi", "Thriller"]
     assert client.get("/api/auth/me/preferences", headers=h1).json()["preferred_language"] == "Hindi"
 
@@ -1774,7 +1774,7 @@ def test_account_change_password_preferences_and_export(client):
     assert client.get("/api/auth/me", headers=h2).status_code == 401
 
     # Login with new password succeeds
-    relogin = client.post("/api/auth/login", json={"email": "riya.patel@gmail.com", "password": "NewPass@2026"})
+    relogin = client.post("/api/auth/login", json={"email": "rutuja.patil@gmail.com", "password": "NewPass@2026"})
     assert relogin.status_code == 200
     h_new = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
 
@@ -1782,8 +1782,8 @@ def test_account_change_password_preferences_and_export(client):
     exp_post = client.post("/api/auth/me/export", headers=h_new)
     assert exp_post.status_code == 200
     exp_data = exp_post.json()
-    assert exp_data["user"]["email"] == "riya.patel@gmail.com"
-    assert exp_data["preferences"]["preferred_city"] == "Bengaluru"
+    assert exp_data["user"]["email"] == "rutuja.patil@gmail.com"
+    assert exp_data["preferences"]["preferred_city"] == "Nashik"
     assert "refund_requests" in exp_data
 
     # DELETE /auth/me anonymises & revokes
@@ -1794,9 +1794,9 @@ def test_account_change_password_preferences_and_export(client):
 def test_cors_expose_headers_and_openapi_roles_error_envelope(client, fake_redis):
     from app.services import seat_lock_service
 
-    cust = client.post("/api/auth/login", json={"email": "arjun.shah@gmail.com", "password": "Demo@1234"}).json()
-    staff = client.post("/api/auth/login", json={"email": "meera.nair@smarttheater.in", "password": "Staff@1234"}).json()
-    admin = client.post("/api/auth/login", json={"email": "priya.mehta@smarttheater.in", "password": "Admin@1234"}).json()
+    cust = client.post("/api/auth/login", json={"email": "siddharth.joshi@gmail.com", "password": "Demo@1234"}).json()
+    staff = client.post("/api/auth/login", json={"email": "sayali.kulkarni@smarttheater.in", "password": "Staff@1234"}).json()
+    admin = client.post("/api/auth/login", json={"email": "prajakta.deshmukh@smarttheater.in", "password": "Admin@1234"}).json()
     hc = {"Authorization": f"Bearer {cust['access_token']}"}
     hs = {"Authorization": f"Bearer {staff['access_token']}"}
 

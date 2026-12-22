@@ -103,7 +103,7 @@ export default function RegisterPage() {
                 minLength={2}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Arjun Shah"
+                placeholder="Siddharth Joshi"
                 style={{ width: '100%', padding: '10px 12px 10px 38px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-medium)', background: 'var(--bg-base)' }}
               />
             </div>
@@ -122,7 +122,7 @@ export default function RegisterPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="arjun@example.com"
+                placeholder="siddharth@example.com"
                 style={{ width: '100%', padding: '10px 12px 10px 38px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-medium)', background: 'var(--bg-base)' }}
               />
             </div>
