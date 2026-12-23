@@ -274,9 +274,10 @@ export default function MyBookingsPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 {bookings.map((bk) => {
                   const seatList = (bk.items || []).map((i) => i.seat_label).join(', ');
+                  const cutoffHours = bk.cancellation_cutoff_hours ?? 2;
                   const canCancel =
                     (bk.status === 'Confirmed' || bk.status === 'Pending') &&
-                    !isWithinCancellationCutoff(bk.show_datetime, 2);
+                    !isWithinCancellationCutoff(bk.show_datetime, cutoffHours);
                   const refundText = renderRefundBadgeText(bk.refund_request);
 
                   return (
@@ -395,13 +396,36 @@ export default function MyBookingsPage() {
                             </>
                           )}
 
+                          {bk.status === 'Pending' && activeTab === 'upcoming' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const order = await api.createPaymentOrder(bk.id);
+                                  if (order.payment_mode !== 'razorpay' || !order.key_id) {
+                                    await api.mockPayBooking(bk.id, 'success');
+                                    navigate(`/booking/confirmation/${bk.id}`);
+                                  } else {
+                                    setErrorMessage('Please retry Razorpay checkout from the booking flow or cancel and rebook.');
+                                  }
+                                } catch (err) {
+                                  setErrorMessage(err.message || 'Unable to complete pending payment.');
+                                }
+                              }}
+                              className="btn-navy"
+                              style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                            >
+                              Complete payment
+                            </button>
+                          )}
+
                           {(bk.status === 'Confirmed' || bk.status === 'Pending') && activeTab === 'upcoming' && (
                             <button
                               type="button"
                               disabled={!canCancel}
                               onClick={() => setCancelTarget(bk)}
                               className="btn-outline"
-                              title={canCancel ? 'Cancel booking' : 'Cancellation closes 2 hours before showtime'}
+                              title={canCancel ? 'Cancel booking' : `Cancellation closes ${cutoffHours} hours before showtime`}
                               style={{
                                 padding: '8px 14px',
                                 fontSize: '0.84rem',
@@ -410,7 +434,7 @@ export default function MyBookingsPage() {
                                 opacity: canCancel ? 1 : 0.65,
                               }}
                             >
-                              {canCancel ? 'Cancel booking' : 'Cutoff passed (<2h)'}
+                              {canCancel ? 'Cancel booking' : `Cutoff passed (<${cutoffHours}h)`}
                             </button>
                           )}
 

@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
-import { api, setStoredToken } from '../services/api';
+import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatISTDateTime } from '../utils/formatters';
 
@@ -19,7 +19,7 @@ const LANGUAGES = ['English', 'Hindi', 'Japanese', 'Tamil', 'Telugu', 'Kannada']
 const GENRE_OPTIONS = ['Sci-Fi', 'Action', 'Thriller', 'Drama', 'Romance', 'Adventure', 'Mystery', 'Comedy'];
 
 export default function ProfilePage() {
-  const { user, refreshUser, clearSession } = useAuth();
+  const { user, refreshUser, updateToken, clearSession } = useAuth();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.full_name || '');
@@ -31,7 +31,7 @@ export default function ProfilePage() {
     preferred_language: 'English',
     favourite_genres: [],
     notify_email: true,
-    notify_sms: true,
+    notify_sms: false,
     notify_push: false,
   });
   const [prefsLoading, setPrefsLoading] = useState(true);
@@ -147,7 +147,7 @@ export default function ProfilePage() {
         invalidate_other_sessions: invalidateOtherSessions,
       });
       if (res?.access_token) {
-        setStoredToken(res.access_token);
+        updateToken(res.access_token);
       }
       setCurrentPassword('');
       setNewPassword('');

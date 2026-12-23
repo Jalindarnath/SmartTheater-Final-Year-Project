@@ -105,15 +105,14 @@ def verify_webhook_signature(raw_body: bytes, signature: str) -> bool:
 def issue_refund(*, razorpay_payment_id: str, amount_inr: float) -> dict:
     """Issue a Razorpay refund (or mock refund with identical shape)."""
     amount_paise = int(round(amount_inr * 100))
-    if _using_mock() or razorpay_payment_id.startswith(("SIM-", "pay_mock_", "pay_")):
-        if _using_mock():
-            return {
-                "id": f"rfnd_mock_{uuid.uuid4().hex[:12]}",
-                "payment_id": razorpay_payment_id,
-                "amount": amount_paise,
-                "status": "processed",
-                "is_mock": True,
-            }
+    if _using_mock():
+        return {
+            "id": f"rfnd_mock_{uuid.uuid4().hex[:12]}",
+            "payment_id": razorpay_payment_id,
+            "amount": amount_paise,
+            "status": "processed",
+            "is_mock": True,
+        }
 
     payload = json.dumps({"amount": amount_paise}).encode("utf-8")
     creds = base64.b64encode(f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}".encode("utf-8")).decode("ascii")

@@ -596,7 +596,7 @@ export default function Navbar() {
                       </>
                     )}
 
-                    {isAdmin && (
+                    {isStaff && (
                       <Link
                         to="/admin/analytics"
                         onClick={() => setUserMenuOpen(false)}

@@ -148,7 +148,10 @@ def _get_ticket_or_404(db: Session, ticket_id: str) -> SupportTicket:
     return ticket
 
 
-@router.post("/preprocess")
+@router.post(
+    "/preprocess",
+    dependencies=[Depends(rate_limit_dependency("ticket_preprocess", lambda: 60, 60))],
+)
 def preprocess_preview(
     payload: PreprocessRequest,
     current_user: Optional[User] = Depends(get_optional_user),
@@ -195,6 +198,7 @@ def submit_ticket(
 @router.get("", response_model=List[TicketListResponse])
 def list_my_tickets(
     response: Response,
+    status_filter: Optional[str] = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -207,6 +211,15 @@ def list_my_tickets(
         .filter(SupportTicket.customer_id == current_user.id)
         .order_by(SupportTicket.created_at.desc())
     )
+    if status_filter:
+        try:
+            validated_st = TicketStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid ticket status '{status_filter}'. Allowed: {[s.value for s in TicketStatus]}",
+            ) from exc
+        q = q.filter(SupportTicket.status == validated_st)
     return paginate_query(q, page=page, page_size=page_size, response=response)
 
 
@@ -230,13 +243,25 @@ def list_all_tickets_staff(
     q = db.query(SupportTicket).options(joinedload(SupportTicket.activities))
 
     if status_filter:
-        q = q.filter(SupportTicket.status == status_filter)
+        try:
+            validated_st = TicketStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid status '{status_filter}'.") from exc
+        q = q.filter(SupportTicket.status == validated_st)
     if priority_filter:
-        q = q.filter(SupportTicket.priority == priority_filter)
+        try:
+            validated_pr = TicketPriority(priority_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid priority '{priority_filter}'.") from exc
+        q = q.filter(SupportTicket.priority == validated_pr)
     if category_filter:
+        try:
+            validated_cat = TicketCategory(category_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid category '{category_filter}'.") from exc
         q = q.filter(
-            (SupportTicket.confirmed_category == category_filter)
-            | ((SupportTicket.confirmed_category.is_(None)) & (SupportTicket.category == category_filter))
+            (SupportTicket.confirmed_category == validated_cat)
+            | ((SupportTicket.confirmed_category.is_(None)) & (SupportTicket.category == validated_cat))
         )
     if department_filter:
         q = q.filter(SupportTicket.assigned_department == department_filter)
@@ -257,6 +282,8 @@ def list_all_tickets_staff(
     offset = (page - 1) * page_size
     sliced = all_matching[offset : offset + page_size]
     response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Page"] = str(page)
+    response.headers["X-Page-Size"] = str(page_size)
     return sliced
 
 
@@ -476,7 +503,21 @@ def update_ticket_compat(
     if payload.assigned_department is not None:
         ticket.assigned_department = payload.assigned_department
     if payload.assigned_staff_id is not None:
-        ticket.assigned_staff_id = payload.assigned_staff_id
+        if payload.assigned_staff_id == "":
+            ticket.assigned_staff_id = None
+        else:
+            assignee = (
+                db.query(User)
+                .filter(
+                    User.id == payload.assigned_staff_id,
+                    User.is_active == True,
+                    User.role.in_([UserRole.support_staff, UserRole.admin]),
+                )
+                .first()
+            )
+            if not assignee:
+                raise HTTPException(status_code=422, detail="assigned_staff_id must be an active Support Staff or Administrator user.")
+            ticket.assigned_staff_id = assignee.id
     if payload.staff_response is not None:
         ticket.staff_response = payload.staff_response
     if payload.is_ai_reviewed is not None:
@@ -510,7 +551,8 @@ def update_ticket_compat(
 # ──────────────────────────────────────────────────────────────
 
 @ws_router.websocket("/ws/staff/tickets")
-async def staff_tickets_websocket(websocket: WebSocket, db: Session = Depends(get_db)):
+async def staff_tickets_websocket(websocket: WebSocket):
+    from app.db.session import SessionLocal
     token = websocket.query_params.get("token")
     if not token:
         auth_header = websocket.headers.get("authorization", "")
@@ -522,19 +564,30 @@ async def staff_tickets_websocket(websocket: WebSocket, db: Session = Depends(ge
         await websocket.close(code=1008)
         return
 
-    jti = payload.get("jti")
-    if jti and db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
-        await websocket.close(code=1008)
-        return
+    db = SessionLocal()
+    try:
+        jti = payload.get("jti")
+        if jti and db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+            await websocket.close(code=1008)
+            return
 
-    user = db.query(User).filter(User.id == payload["sub"], User.is_active == True).first()
-    if not user or user.role not in (UserRole.support_staff, UserRole.admin):
-        await websocket.close(code=1008)
-        return
+        user = db.query(User).filter(User.id == payload["sub"], User.is_active == True).first()
+        if not user or user.role not in (UserRole.support_staff, UserRole.admin):
+            await websocket.close(code=1008)
+            return
+        expected_tv = int(getattr(user, "token_version", 1) or 1)
+        token_tv = int(payload.get("tv", 1) or 1)
+        if token_tv != expected_tv and not (jti and jti == getattr(user, "grace_jti", None)):
+            await websocket.close(code=1008)
+            return
+        user_name = user.full_name
+        user_role = user.role.value
+    finally:
+        db.close()
 
     await ticket_ws_manager.connect(websocket)
     try:
-        await websocket.send_json({"event": "connected", "user": user.full_name, "role": user.role.value})
+        await websocket.send_json({"event": "connected", "user": user_name, "role": user_role})
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
@@ -597,11 +650,15 @@ def admin_export_feedback(
         "id", "ticket_id", "masked_text", "predicted_category",
         "confidence", "corrected_category", "staff_id", "staff_name", "reason", "timestamp",
     ])
+    def _csv_safe(v):
+        s = "" if v is None else str(v)
+        return "'" + s if s and s[0] in ("=", "+", "-", "@", "\t", "\r") else s
+
     for r in rows:
         writer.writerow([
-            r.id, r.ticket_id, r.masked_text or "", r.predicted_category or "",
+            r.id, r.ticket_id, _csv_safe(r.masked_text or ""), _csv_safe(r.predicted_category or ""),
             r.confidence if r.confidence is not None else "",
-            r.corrected_category, r.actor_id or "", r.actor_name or "", r.reason or "",
+            _csv_safe(r.corrected_category), r.actor_id or "", _csv_safe(r.actor_name or ""), _csv_safe(r.reason or ""),
             r.created_at.isoformat() if r.created_at else "",
         ])
     buf.seek(0)
@@ -695,6 +752,18 @@ def admin_update_rules(
             updates[key] = patterns
 
     if payload.priority_sla_hours is not None:
+        for prio_key, cfg in payload.priority_sla_hours.items():
+            if not isinstance(cfg, dict) or "sla_minutes" not in cfg:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid SLA config for '{prio_key}': expected object with 'sla_minutes'.",
+                )
+            try:
+                mins = float(cfg["sla_minutes"])
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid sla_minutes for '{prio_key}'.") from exc
+            if mins <= 0:
+                raise HTTPException(status_code=422, detail=f"sla_minutes for '{prio_key}' must be > 0.")
         updates["priority_sla_hours"] = payload.priority_sla_hours
 
     saved = save_rules(updates)

@@ -307,6 +307,19 @@ def update_screen(
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
     updates = payload.model_dump(exclude_unset=True)
+    target_theater = updates.get("theater_id", screen.theater_id)
+    target_num = updates.get("screen_number", screen.screen_number)
+    dup = (
+        db.query(Screen)
+        .filter(
+            Screen.theater_id == target_theater,
+            Screen.screen_number == target_num,
+            Screen.id != screen.id,
+        )
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Screen {target_num} already exists in this theater.")
     for key, val in updates.items():
         setattr(screen, key, val)
     record_activity(
@@ -331,8 +344,8 @@ def delete_screen(
     screen = db.query(Screen).filter(Screen.id == screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
-    if db.query(Show).filter(Show.screen_id == screen_id, Show.is_active == True).first():
-        raise HTTPException(status_code=409, detail="Cannot delete screen with active scheduled shows.")
+    if db.query(Show).filter(Show.screen_id == screen_id).first():
+        raise HTTPException(status_code=409, detail="Cannot delete screen with scheduled or historical shows.")
     db.query(Seat).filter(Seat.screen_id == screen_id).delete(synchronize_session=False)
     record_activity(
         db,
@@ -553,6 +566,9 @@ def create_show(
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
 
+    if _ensure_utc(payload.show_datetime) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Show datetime must be in the future.")
+
     _assert_no_show_overlap(
         db,
         screen_id=screen.id,
@@ -617,15 +633,18 @@ def update_show(
     if not show:
         raise HTTPException(status_code=404, detail="Show not found.")
 
-    if payload.show_datetime is not None:
+    reactivating = (payload.is_active is True and not show.is_active)
+    if payload.show_datetime is not None or reactivating:
+        check_dt = payload.show_datetime if payload.show_datetime is not None else show.show_datetime
         _assert_no_show_overlap(
             db,
             screen_id=show.screen_id,
-            start_dt=payload.show_datetime,
+            start_dt=check_dt,
             duration_minutes=show.movie.duration_minutes if show.movie else 120,
             exclude_show_id=show.id,
         )
-        show.show_datetime = _ensure_utc(payload.show_datetime)
+        if payload.show_datetime is not None:
+            show.show_datetime = _ensure_utc(payload.show_datetime)
 
     updates = payload.model_dump(exclude_unset=True, exclude={"show_datetime"})
     for key, val in updates.items():
@@ -802,6 +821,8 @@ def create_discount_code(
         raise HTTPException(status_code=409, detail="Discount code already exists.")
     if payload.discount_percent is None and payload.discount_amount is None:
         raise HTTPException(status_code=422, detail="Provide discount_percent or discount_amount.")
+    if payload.valid_from and payload.valid_until and _ensure_utc(payload.valid_from) > _ensure_utc(payload.valid_until):
+        raise HTTPException(status_code=422, detail="valid_from must be on or before valid_until.")
 
     data = payload.model_dump()
     data["code"] = code_norm
@@ -832,6 +853,14 @@ def update_discount_code(
     if not dc:
         raise HTTPException(status_code=404, detail="Discount code not found.")
     updates = payload.model_dump(exclude_unset=True)
+    new_pct = updates.get("discount_percent", dc.discount_percent)
+    new_amt = updates.get("discount_amount", dc.discount_amount)
+    if new_pct is None and new_amt is None:
+        raise HTTPException(status_code=422, detail="Provide discount_percent or discount_amount.")
+    new_from = updates.get("valid_from", dc.valid_from)
+    new_until = updates.get("valid_until", dc.valid_until)
+    if new_from and new_until and _ensure_utc(new_from) > _ensure_utc(new_until):
+        raise HTTPException(status_code=422, detail="valid_from must be on or before valid_until.")
     for key, val in updates.items():
         setattr(dc, key, val)
     record_activity(

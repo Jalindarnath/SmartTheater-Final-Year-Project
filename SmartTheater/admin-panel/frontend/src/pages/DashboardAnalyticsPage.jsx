@@ -84,10 +84,12 @@ export default function DashboardAnalyticsPage() {
     setStatusMsg('');
     try {
       const res = await adminApi.retrainModel();
+      const acc = res.active_accuracy ?? res.accuracy;
+      const promotedTxt = res.promoted === false ? 'Candidate not promoted (kept active model).' : `Promoted ${res.active_version || res.model_version || 'updated model'}.`;
       setStatusMsg(
-        `Retrain complete (${res.feedback_rows_used || 0} feedback samples). Active accuracy: ${
-          res.active_accuracy != null ? `${(res.active_accuracy * 100).toFixed(1)}%` : 'updated'
-        }.`,
+        `Retrain complete (${res.feedback_rows_used || 0} feedback samples). ${promotedTxt}${
+          acc != null ? ` Accuracy: ${(Number(acc) <= 1 ? Number(acc) * 100 : Number(acc)).toFixed(1)}%.` : ''
+        }`,
       );
       await loadAll();
     } catch (err) {
@@ -226,7 +228,7 @@ export default function DashboardAnalyticsPage() {
             <div className="card" style={{ padding: '20px' }}>
               <h2 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '14px' }}>Booking & Revenue Trend ({days}d)</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
-                {(data.booking_trend || []).slice(-14).map((b) => {
+                {(data.booking_trend || []).map((b) => {
                   const pct = Math.max(4, Math.round((Number(b.revenue || 0) / maxTrendRev) * 100));
                   return (
                     <div key={b.date} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 110px', alignItems: 'center', gap: '10px', fontSize: '0.8rem' }}>
@@ -311,12 +313,21 @@ export default function DashboardAnalyticsPage() {
                   <Brain size={18} color="var(--teal-primary)" />
                   <h2 style={{ fontSize: '1.05rem', fontWeight: 800 }}>SVM Triage Classifier & Feedback</h2>
                 </div>
-                <span className="badge-pill badge-teal">{metrics?.model_version || 'Loaded'}</span>
+                <span className="badge-pill badge-teal">{metrics?.active_version || metrics?.metrics?.model_version || 'Loaded'}</span>
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
                 Held-out accuracy:{' '}
-                <strong>{metrics?.accuracy != null ? `${(Number(metrics.accuracy) * 100).toFixed(1)}%` : '—'}</strong> ·
-                Training classes: {Array.isArray(metrics?.classes) ? metrics.classes.length : 6}
+                <strong>
+                  {metrics?.metrics?.accuracy != null
+                    ? `${(Number(metrics.metrics.accuracy) <= 1 ? Number(metrics.metrics.accuracy) * 100 : Number(metrics.metrics.accuracy)).toFixed(1)}%`
+                    : '—'}
+                </strong>{' '}
+                · Training classes:{' '}
+                {Array.isArray(metrics?.metrics?.categories)
+                  ? metrics.metrics.categories.length
+                  : Array.isArray(metrics?.classes)
+                  ? metrics.classes.length
+                  : 6}
               </p>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <button type="button" onClick={handleRetrain} disabled={busyAction} className="btn-navy">

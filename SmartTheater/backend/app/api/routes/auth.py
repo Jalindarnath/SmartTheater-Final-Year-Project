@@ -70,12 +70,14 @@ def _build_token_response(user: User) -> TokenResponse:
 @router.post("/register", response_model=TokenResponse, status_code=201)
 def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     """Register a new Customer account."""
-    if db.query(User).filter(User.email == payload.email).first():
+    from sqlalchemy import func
+    normalized_email = str(payload.email).strip().lower()
+    if db.query(User).filter(func.lower(User.email) == normalized_email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     user = User(
         full_name=payload.full_name,
-        email=payload.email,
+        email=normalized_email,
         mobile=payload.mobile,
         hashed_password=hash_password(payload.password),
         role=UserRole.customer,
@@ -96,8 +98,10 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
     Authenticate with email and password, receive a JWT.
     Enforces temporary lockout after 5 consecutive failed logins and upgrades legacy hashes.
     """
+    from sqlalchemy import func
     now = datetime.now(timezone.utc)
-    user = db.query(User).filter(User.email == payload.email).first()
+    normalized_email = str(payload.email).strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
 
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
@@ -182,7 +186,8 @@ def update_me(
 )
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """Initiate password reset flow without leaking account existence."""
-    user = db.query(User).filter(User.email == payload.email, User.is_active == True).first()
+    from sqlalchemy import func
+    user = db.query(User).filter(func.lower(User.email) == str(payload.email).strip().lower(), User.is_active == True).first()
     if user:
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

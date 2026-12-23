@@ -128,7 +128,11 @@ export default function BookingPaymentManagementPage() {
           <Search size={15} color="var(--text-muted)" />
           <input
             type="text"
-            placeholder="Search booking ref, customer email/name, Razorpay order/payment ID..."
+            placeholder={
+              subTab === 'bookings'
+                ? 'Search booking ref, customer email/mobile/name...'
+                : 'Search booking ref, customer email/name, Razorpay order/payment ID...'
+            }
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.85rem' }}

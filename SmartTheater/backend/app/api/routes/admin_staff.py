@@ -43,13 +43,14 @@ def create_staff_user(
     db: Session = Depends(get_db),
 ):
     """Administrator: create a new user with an SRS role."""
-    if db.query(User).filter(User.email == payload.email).first():
+    normalized_email = str(payload.email).strip().lower()
+    if db.query(User).filter(func.lower(User.email) == normalized_email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     role_enum = _parse_srs_role(payload.role)
     user = User(
         full_name=payload.full_name,
-        email=payload.email,
+        email=normalized_email,
         mobile=payload.mobile,
         hashed_password=hash_password(payload.password),
         role=role_enum,
@@ -122,9 +123,13 @@ def update_staff_user(
     if payload.password:
         user.hashed_password = hash_password(payload.password)
         user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
+        user.grace_jti = None
         changes["password_reset"] = True
     if payload.role is not None:
-        user.role = _parse_srs_role(payload.role)
+        new_role = _parse_srs_role(payload.role)
+        if user.id == current_admin.id and new_role != UserRole.admin:
+            raise HTTPException(status_code=400, detail="Administrator cannot demote their own account.")
+        user.role = new_role
         changes["role"] = user.role.value
     if payload.is_active is not None:
         if user.id == current_admin.id and payload.is_active is False:

@@ -69,6 +69,9 @@ export default function SupportTicketsAdminPage() {
       setTotal(res.total || 0);
       if (rows.length > 0 && (!selectedIdRef.current || !rows.some((r) => r.id === selectedIdRef.current))) {
         setSelectedId(rows[0].id);
+      } else if (rows.length === 0) {
+        setSelectedId(null);
+        setDetail(null);
       }
     } catch (err) {
       setErrorMsg(err.message || 'Unable to load support queue.');
@@ -143,9 +146,9 @@ export default function SupportTicketsAdminPage() {
             // Ignore ping/text
           }
         };
-        ws.onclose = () => {
+        ws.onclose = (evt) => {
           setWsConnected(false);
-          if (!disposed) {
+          if (!disposed && evt?.code !== 1008) {
             reconnectTimer = setTimeout(() => {
               backoffMs = Math.min(30_000, backoffMs * 2);
               connect();
@@ -178,9 +181,11 @@ export default function SupportTicketsAdminPage() {
       setDetail(upd);
       setStatusMsg(msg);
       await loadQueue();
+      return true;
     } catch (err) {
       setErrorMsg(err.message || 'Ticket action failed.');
       await loadDetail(detail.id);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -341,11 +346,11 @@ export default function SupportTicketsAdminPage() {
                 </select>
                 <button
                   type="button"
-                  disabled={busy || !assigneeId}
-                  onClick={() => runAction((id) => adminApi.updateTicket(id, { assigned_staff_id: assigneeId, note: 'Assigned by Administrator' }), 'Updated ticket assignee.')}
+                  disabled={busy}
+                  onClick={() => runAction((id) => adminApi.updateTicket(id, { assigned_staff_id: assigneeId, note: assigneeId ? 'Assigned by Administrator' : 'Unassigned by Administrator' }), assigneeId ? 'Updated ticket assignee.' : 'Ticket unassigned.')}
                   className="btn-outline"
                 >
-                  Assign Staff
+                  {assigneeId ? 'Assign Staff' : 'Unassign'}
                 </button>
               </div>
 
@@ -385,7 +390,7 @@ export default function SupportTicketsAdminPage() {
                   <button
                     type="button"
                     disabled={busy || !resolveReply.trim()}
-                    onClick={() => runAction((id) => adminApi.resolveTicket(id, { staff_response: resolveReply.trim() }), 'Ticket resolved.').then(() => setResolveReply(''))}
+                    onClick={() => runAction((id) => adminApi.resolveTicket(id, { staff_response: resolveReply.trim() }), 'Ticket resolved.').then((ok) => { if (ok) setResolveReply(''); })}
                     className="btn-teal"
                   >
                     <Send size={14} />

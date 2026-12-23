@@ -201,30 +201,36 @@ def reconcile_expired_show_seats(db: Session, show_id: Optional[str] = None) -> 
     for ss in candidates:
         by_show.setdefault(ss.show_id, []).append(ss)
 
+    reset_pairs: set[tuple[str, str]] = set()
     reset_count = 0
     for sid, rows in by_show.items():
         active_locks = get_locked_seat_labels(sid)
         for ss in rows:
             if ss.seat.seat_label not in active_locks:
                 ss.status = ShowSeatStatus.available
+                reset_pairs.add((ss.show_id, ss.seat_id))
                 reset_count += 1
 
-    if reset_count > 0:
+    if reset_pairs:
         from app.models.booking import Booking, BookingItem, BookingStatus
-        expired_seat_ids = {ss.seat_id for ss in candidates if ss.status == ShowSeatStatus.available}
-        if expired_seat_ids:
-            pending_bookings = (
-                db.query(Booking)
-                .join(BookingItem, BookingItem.booking_id == Booking.id)
-                .filter(
-                    Booking.status == BookingStatus.pending,
-                    BookingItem.seat_id.in_(expired_seat_ids),
-                )
-                .distinct()
-                .all()
+        from sqlalchemy import tuple_
+        pending_bookings = (
+            db.query(Booking)
+            .join(BookingItem, BookingItem.booking_id == Booking.id)
+            .filter(
+                Booking.status == BookingStatus.pending,
+                tuple_(BookingItem.show_id, BookingItem.seat_id).in_(list(reset_pairs)),
             )
-            for bk in pending_bookings:
-                bk.status = BookingStatus.expired
+            .distinct()
+            .all()
+        )
+        for bk in pending_bookings:
+            bk.status = BookingStatus.expired
+            if bk.discount_code_id:
+                from app.models.booking import DiscountCode
+                dc = db.query(DiscountCode).filter(DiscountCode.id == bk.discount_code_id).first()
+                if dc and dc.times_used > 0:
+                    dc.times_used -= 1
         db.commit()
     return reset_count
 

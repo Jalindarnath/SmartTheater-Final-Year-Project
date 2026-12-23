@@ -84,10 +84,11 @@ export default function ShowManagementPage() {
     setEditingShow(null);
     const defaultDt = new Date(Date.now() + 24 * 3600_000);
     defaultDt.setMinutes(0, 0, 0);
+    const localDefaultIso = new Date(defaultDt.getTime() - defaultDt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     setForm({
       movie_id: movies.find((m) => m.is_active)?.id || movies[0]?.id || '',
       screen_id: screens[0]?.id || '',
-      show_datetime: defaultDt.toISOString().slice(0, 16),
+      show_datetime: localDefaultIso,
       standard_price: 220,
       premium_price: 320,
       convenience_fee: 40,
@@ -171,11 +172,13 @@ export default function ShowManagementPage() {
 
   const openShowSeats = async (sh) => {
     setSeatModalShow(sh);
+    setShowSeats([]);
     setLoadingSeats(true);
     try {
       const list = await adminApi.getShowSeats(sh.id);
       setShowSeats(Array.isArray(list) ? list : []);
     } catch (err) {
+      setShowSeats([]);
       setErrorMsg(err.message || 'Unable to load show seats.');
     } finally {
       setLoadingSeats(false);
@@ -297,7 +300,14 @@ export default function ShowManagementPage() {
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: '6px' }}>
-                        <button type="button" onClick={() => openShowSeats(sh)} className="btn-outline" style={{ padding: '5px 10px', fontSize: '0.78rem' }}>
+                        <button
+                          type="button"
+                          disabled={!sh.is_active}
+                          title={sh.is_active ? 'Manage seats for this show' : 'Inactive shows cannot be opened in the seat map'}
+                          onClick={() => openShowSeats(sh)}
+                          className="btn-outline"
+                          style={{ padding: '5px 10px', fontSize: '0.78rem', opacity: sh.is_active ? 1 : 0.5 }}
+                        >
                           <Grid size={13} />
                           <span>Seats</span>
                         </button>

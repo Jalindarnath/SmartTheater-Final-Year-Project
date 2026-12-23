@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useBooking } from '../contexts/BookingContext';
@@ -35,6 +35,9 @@ export default function CheckoutPage() {
     selectedShow,
     selectedSeats,
     activeLock,
+    formattedTimer,
+    holdSecondsRemaining,
+    holdExpired,
     markHoldPromotedToOrder,
     releaseActiveLock,
     clearBooking,
@@ -57,6 +60,12 @@ export default function CheckoutPage() {
   const [flaggedRefundMsg, setFlaggedRefundMsg] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (holdExpired && !createdBooking && !flaggedRefundMsg && selectedShow) {
+      navigate('/booking/hold-expired', { replace: true });
+    }
+  }, [holdExpired, createdBooking, flaggedRefundMsg, selectedShow, navigate]);
 
   // Missing selection/lock (e.g. page refreshed on /booking/checkout)
   if (!selectedShow || selectedSeats.length === 0 || (!activeLock && !createdBooking && !paymentFailedMsg && !flaggedRefundMsg)) {
@@ -154,9 +163,9 @@ export default function CheckoutPage() {
       }
 
       if (order.payment_mode !== 'razorpay' || !order.key_id) {
-        setErrorMessage(
-          'Razorpay Checkout is not active on the backend server. Restart the backend so your .env Razorpay keys (MOCK_PAYMENTS=false) are loaded.'
-        );
+        // Offline / demo payment mode (MOCK_PAYMENTS=true): finalize via server-side mock-pay endpoint
+        const mockRes = await api.mockPayBooking(booking.id, 'success');
+        handleCompleteBookingFlow(booking.id, mockRes);
         setIsProcessing(false);
         return;
       }
@@ -266,9 +275,19 @@ export default function CheckoutPage() {
             <span>Change seats</span>
           </button>
           <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '6px' }}>One last step to movie night.</h1>
-          <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-            Review your details and pay securely for seats {seatsSummary}.
-          </p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', margin: 0 }}>
+              Review your details and pay securely for seats {seatsSummary}.
+            </p>
+            {activeLock && !createdBooking && holdSecondsRemaining > 0 && (
+              <span
+                className="badge-pill badge-warning"
+                style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}
+              >
+                Hold expires in {formattedTimer}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -521,7 +540,7 @@ export default function CheckoutPage() {
               <button
                 type="button"
                 onClick={handlePayAndConfirm}
-                disabled={isProcessing || Boolean(paymentFailedMsg)}
+                disabled={isProcessing}
                 className="btn-navy"
                 style={{ width: '100%', padding: '13px', fontSize: '0.96rem', marginBottom: '12px' }}
               >
@@ -529,6 +548,8 @@ export default function CheckoutPage() {
                 <span>
                   {isProcessing
                     ? 'Preparing payment…'
+                    : paymentFailedMsg
+                    ? `Retry payment (${formatINR(activeBookingTotals.total, { alwaysShowPaise: true })})`
                     : `Pay ${formatINR(activeBookingTotals.total, { alwaysShowPaise: true })} & confirm booking`}
                 </span>
               </button>

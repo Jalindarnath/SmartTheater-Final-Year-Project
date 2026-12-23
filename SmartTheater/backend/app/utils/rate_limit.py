@@ -85,7 +85,8 @@ def rate_limit_dependency(
         if request.headers.get("X-Bypass-Test-RateLimit") == "true" and settings.TESTING:
             return
         client_host = request.client.host if request.client else "unknown"
-        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        trust_proxy = bool(getattr(settings, "TRUST_PROXY_HEADERS", False))
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() if trust_proxy else ""
         ident = forwarded or client_host or "unknown"
         enforce_rate_limit(
             scope=scope,

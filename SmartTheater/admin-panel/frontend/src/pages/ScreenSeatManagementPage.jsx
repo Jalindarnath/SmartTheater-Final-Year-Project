@@ -42,18 +42,18 @@ export default function ScreenSeatManagementPage() {
       const scList = Array.isArray(scRes) ? scRes : [];
       setTheaters(thList);
       setScreens(scList);
-      if (scList.length > 0 && !selectedScreenId) {
-        setSelectedScreenId(scList[0].id);
+      if (scList.length > 0) {
+        setSelectedScreenId((prev) => prev || scList[0].id);
       }
-      if (thList.length > 0 && !screenForm.theater_id) {
-        setScreenForm((f) => ({ ...f, theater_id: thList[0].id }));
+      if (thList.length > 0) {
+        setScreenForm((f) => (f.theater_id ? f : { ...f, theater_id: thList[0].id }));
       }
     } catch (err) {
       setErrorMsg(err.message || 'Unable to load theaters and screens.');
     } finally {
       setLoading(false);
     }
-  }, [selectedScreenId, screenForm.theater_id]);
+  }, []);
 
   const loadSeats = useCallback(async (screenId) => {
     if (!screenId) {

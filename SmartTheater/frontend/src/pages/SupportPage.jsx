@@ -81,7 +81,11 @@ export default function SupportPage() {
     try {
       const [bkRes, tktRes] = await Promise.all([
         api.getMyBookings({ page: 1, page_size: 20 }),
-        api.getMyTickets({ page: historyPage, page_size: 10 }),
+        api.getMyTickets({
+          page: historyPage,
+          page_size: 10,
+          status: historyStatusFilter !== 'ALL' ? historyStatusFilter : undefined,
+        }),
       ]);
       setBookings(Array.isArray(bkRes.items) ? bkRes.items : []);
       setHistoryTickets(Array.isArray(tktRes.items) ? tktRes.items : []);
@@ -91,7 +95,7 @@ export default function SupportPage() {
     } finally {
       setLoadingHistory(false);
     }
-  }, [user, historyPage]);
+  }, [user, historyPage, historyStatusFilter]);
 
   useEffect(() => {
     loadCustomerContext();
@@ -125,8 +129,8 @@ export default function SupportPage() {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!subject.trim() || subject.trim().length < 3) {
-      setErrorMsg('Please enter a subject of at least 3 characters.');
+    if (!subject.trim() || subject.trim().length < 5) {
+      setErrorMsg('Please enter a subject of at least 5 characters.');
       return;
     }
     if (!description.trim() || description.trim().length < 10) {
@@ -155,10 +159,7 @@ export default function SupportPage() {
     }
   };
 
-  const filteredHistory =
-    historyStatusFilter === 'ALL'
-      ? historyTickets
-      : historyTickets.filter((t) => t.status === historyStatusFilter);
+  const filteredHistory = historyTickets;
 
   const totalPages = Math.max(1, Math.ceil(historyTotal / 10));
   const isUrgentResult =
@@ -360,7 +361,7 @@ export default function SupportPage() {
                       id="support-subject"
                       type="text"
                       required
-                      minLength={3}
+                      minLength={5}
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
                       placeholder="Brief summary of your issue"

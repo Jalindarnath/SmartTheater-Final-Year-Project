@@ -221,6 +221,12 @@ def _resolve_linked_booking(
     related_booking_ref: Optional[str],
     current_user: Optional[User],
 ) -> tuple[Optional[Booking], Optional[datetime]]:
+    if booking_id or related_booking_ref:
+        if current_user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Please sign in to link a support ticket to a booking.",
+            )
     booking: Optional[Booking] = None
     if booking_id:
         booking = (
@@ -504,12 +510,15 @@ def transition_ticket_status(
     db.refresh(ticket)
 
     if ticket.customer_email:
-        send_email(
-            ticket.customer_email,
-            f"SmartTheater Ticket {ticket.reference} Status Updated: {to_status.value}",
-            f"Your ticket {ticket.reference} is now {to_status.value}."
-            + (f" Note: {staff_response}" if staff_response else ""),
-        )
+        try:
+            send_email(
+                ticket.customer_email,
+                f"SmartTheater Ticket {ticket.reference} Status Updated: {to_status.value}",
+                f"Your ticket {ticket.reference} is now {to_status.value}."
+                + (f" Note: {staff_response}" if staff_response else ""),
+            )
+        except Exception:
+            pass
 
     ticket_ws_manager.broadcast_from_sync({
         "event": "ticket.updated",
@@ -548,7 +557,8 @@ def apply_category_correction(
     ticket.is_ai_reviewed = True
     ticket.needs_staff_confirmation = False
     new_dept = CATEGORY_TO_DEPARTMENT.get(new_cat.value, ticket.assigned_department)
-    ticket.assigned_department = new_dept
+    if not getattr(ticket, "safety_critical", False):
+        ticket.assigned_department = new_dept
 
     if transition_from_manual_triage and ticket.status == TicketStatus.manual_triage:
         old_status = ticket.status.value

@@ -1,6 +1,7 @@
 """Movie and show browsing routes (public, no auth required)."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -51,7 +52,10 @@ def list_movies(
             Show.show_datetime > now,
         )
         if show_date is not None:
-            show_q = show_q.filter(func.date(Show.show_datetime) == show_date)
+            ist = ZoneInfo("Asia/Kolkata")
+            day_start_utc = datetime(show_date.year, show_date.month, show_date.day, tzinfo=ist).astimezone(timezone.utc)
+            day_end_utc = day_start_utc + timedelta(days=1)
+            show_q = show_q.filter(Show.show_datetime >= day_start_utc, Show.show_datetime < day_end_utc)
         if screen is not None:
             if screen.isdigit():
                 show_q = show_q.filter(Screen.screen_number == int(screen))
@@ -163,7 +167,10 @@ def get_shows_for_movie(
     )
     effective_date = date_filter or show_date_alias
     if effective_date:
-        q = q.filter(func.date(Show.show_datetime) == effective_date)
+        ist = ZoneInfo("Asia/Kolkata")
+        day_start_utc = datetime(effective_date.year, effective_date.month, effective_date.day, tzinfo=ist).astimezone(timezone.utc)
+        day_end_utc = day_start_utc + timedelta(days=1)
+        q = q.filter(Show.show_datetime >= day_start_utc, Show.show_datetime < day_end_utc)
 
     shows = q.order_by(Show.show_datetime).all()
 

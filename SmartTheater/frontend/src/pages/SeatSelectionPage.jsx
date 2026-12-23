@@ -201,14 +201,17 @@ export default function SeatSelectionPage() {
     } catch (err) {
       if (err.status === 409) {
         const taken = Array.isArray(err.details?.unavailable_seats) ? err.details.unavailable_seats : [];
-        setConflictSeats(taken);
-        const takenIds = new Set(taken.map((t) => t.seat_id));
-        if (takenIds.size > 0) {
-          setSelectedSeats((prev) => prev.filter((s) => !takenIds.has(s.id)));
+        const formatTaken = (t) =>
+          typeof t === 'string' ? t : `${t?.seat_label || t?.seat_id || 'Seat'}${t?.status ? ` (${t.status})` : ''}`;
+        const takenLabels = new Set(taken.map((t) => (typeof t === 'string' ? t : t?.seat_label)).filter(Boolean));
+        const takenIds = new Set(taken.map((t) => (typeof t === 'object' ? t?.seat_id : null)).filter(Boolean));
+        setConflictSeats(taken.map(formatTaken));
+        if (takenLabels.size > 0 || takenIds.size > 0) {
+          setSelectedSeats((prev) => prev.filter((s) => !takenIds.has(s.id) && !takenLabels.has(s.seat_label)));
         }
         setErrorMessage(
           taken.length > 0
-            ? `Some seats were just claimed: ${taken.map((t) => `${t.seat_label} (${t.status})`).join(', ')}. Live map updated.`
+            ? `Some seats were just claimed: ${taken.map(formatTaken).join(', ')}. Live map updated.`
             : err.message || 'One or more selected seats are no longer available.'
         );
         await loadSeatMap();
@@ -395,7 +398,7 @@ export default function SeatSelectionPage() {
                 <div>{errorMessage || limitWarning}</div>
                 {conflictSeats.length > 0 && (
                   <div style={{ fontSize: '0.82rem', marginTop: '4px' }}>
-                    Taken seats: {conflictSeats.map((c) => `${c.seat_label} (${c.status})`).join(', ')}
+                    Taken seats: {conflictSeats.join(', ')}
                   </div>
                 )}
               </div>

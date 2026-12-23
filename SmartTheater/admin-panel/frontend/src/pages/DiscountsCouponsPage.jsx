@@ -66,7 +66,14 @@ export default function DiscountsCouponsPage() {
       max_discount: dc.max_discount ?? '',
       min_booking_amount: dc.min_booking_amount ?? 0,
       usage_limit: dc.usage_limit ?? '',
-      valid_until: dc.valid_until ? new Date(dc.valid_until).toISOString().slice(0, 16) : '',
+      valid_until: dc.valid_until
+        ? (() => {
+            const dt = new Date(dc.valid_until);
+            return Number.isNaN(dt.getTime())
+              ? ''
+              : new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+          })()
+        : '',
       is_active: Boolean(dc.is_active),
     });
     setModalOpen(true);
@@ -250,11 +257,13 @@ export default function DiscountsCouponsPage() {
               </div>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-            <div>
-              <label htmlFor="dc-max" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '4px' }}>Max Discount (₹)</label>
-              <input id="dc-max" type="number" min={1} value={form.max_discount} onChange={(e) => setForm((f) => ({ ...f, max_discount: e.target.value }))} className="input-field" />
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: form.mode === 'percent' ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: '10px' }}>
+            {form.mode === 'percent' && (
+              <div>
+                <label htmlFor="dc-max" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '4px' }}>Max Discount (₹)</label>
+                <input id="dc-max" type="number" min={1} value={form.max_discount} onChange={(e) => setForm((f) => ({ ...f, max_discount: e.target.value }))} className="input-field" />
+              </div>
+            )}
             <div>
               <label htmlFor="dc-min" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '4px' }}>Min Spend (₹)</label>
               <input id="dc-min" type="number" min={0} value={form.min_booking_amount} onChange={(e) => setForm((f) => ({ ...f, min_booking_amount: e.target.value }))} className="input-field" />

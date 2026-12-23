@@ -116,7 +116,7 @@ _INSECURE_SECRET_KEYS = {
 def validate_production_settings(cfg: Settings | None = None) -> None:
     """Fail fast on startup if running in production with insecure dev defaults."""
     cfg = cfg or settings
-    if cfg.ENV.lower() != "production" or cfg.TESTING:
+    if cfg.ENV.lower() not in ("production", "prod") or cfg.TESTING:
         return
 
     errors: list[str] = []

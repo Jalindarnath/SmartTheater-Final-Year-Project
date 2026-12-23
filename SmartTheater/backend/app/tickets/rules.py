@@ -30,11 +30,20 @@ def load_rules(force_reload: bool = False) -> dict[str, Any]:
 
 def save_rules(new_rules: dict[str, Any]) -> dict[str, Any]:
     global _rules_cache
+    import os
+    import tempfile
     current = load_rules().copy()
     current.update(new_rules)
     current["version"] = int(current.get("version", 1)) + 1
-    with open(RULES_FILE, "w", encoding="utf-8") as f:
-        yaml.safe_dump(current, f, sort_keys=False)
+    fd, tmp_path = tempfile.mkstemp(dir=str(RULES_FILE.parent), suffix=".yaml.tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            yaml.safe_dump(current, f, sort_keys=False)
+        os.replace(tmp_path, RULES_FILE)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
     _rules_cache = current
     return current
 

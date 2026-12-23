@@ -12,7 +12,7 @@ Sensitive fields (passwords, raw card data) are NEVER included in response schem
 
 from __future__ import annotations
 from datetime import datetime
-from typing import Optional, List
+from typing import Any, Optional, List
 from pydantic import BaseModel, EmailStr, Field, field_validator
 import re
 
@@ -497,6 +497,7 @@ class BookingResponse(BaseModel):
     show_datetime: Optional[datetime] = None
     theater_name: Optional[str] = None
     screen_number: Optional[int] = None
+    cancellation_cutoff_hours: Optional[int] = None
     payment: Optional[PaymentSummaryResponse] = None
     refund_request: Optional[RefundSummaryResponse] = None
     cancellation_message: Optional[str] = None
@@ -605,7 +606,7 @@ class RulesUpdateRequest(BaseModel):
     confidence_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
     safety_patterns: Optional[List[str]] = None
     ignore_patterns: Optional[List[str]] = None
-    priority_sla_hours: Optional[dict] = None
+    priority_sla_hours: Optional[dict[str, dict[str, Any]]] = None
     note: Optional[str] = None
 
 

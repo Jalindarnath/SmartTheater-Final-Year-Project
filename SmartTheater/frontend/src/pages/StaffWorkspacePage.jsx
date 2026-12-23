@@ -314,7 +314,7 @@ export default function StaffWorkspacePage({ embedded = false } = {}) {
   }, [wsStatus, loadQueue, loadKpis, loadNotifications]);
 
   const executeTicketAction = async (fn, successMsg) => {
-    if (!detail) return;
+    if (!detail) return false;
     setActionBusy(true);
     setActionError('');
     setActionSuccess('');
@@ -323,16 +323,18 @@ export default function StaffWorkspacePage({ embedded = false } = {}) {
       setDetail(updated);
       setActionSuccess(successMsg);
       await Promise.all([loadQueue(), loadKpis(), loadNotifications()]);
+      return true;
     } catch (err) {
       if (err.status === 409) {
-        const allowed = Array.isArray(err.details?.allowed_transitions)
-          ? ` Allowed next states: ${err.details.allowed_transitions.join(', ')}.`
+        const allowed = Array.isArray(err.details?.allowed)
+          ? ` Allowed next states: ${err.details.allowed.join(', ')}.`
           : '';
         setActionError(`${err.message}${allowed}`);
         await Promise.all([loadQueue(), loadDetail(detail.id)]);
       } else {
         setActionError(err.message || 'Ticket action failed.');
       }
+      return false;
     } finally {
       setActionBusy(false);
     }
@@ -463,7 +465,7 @@ export default function StaffWorkspacePage({ embedded = false } = {}) {
                             fontSize: '0.8rem',
                           }}
                         >
-                          <div style={{ fontWeight: 700 }}>{n.priority} · {n.notification_type}</div>
+                          <div style={{ fontWeight: 700 }}>{n.priority} · {n.title || 'Alert'}</div>
                           <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>{n.message}</div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>
                             {formatISTDateTime(n.created_at)}
@@ -705,6 +707,10 @@ export default function StaffWorkspacePage({ embedded = false } = {}) {
                         setActionError('');
                         setActionSuccess('');
                         setSelectedId(t.id);
+                        setResolveResponse('');
+                        setResolveNote('');
+                        setAssignReason('');
+                        setCorrectReason('');
                       }}
                       className="card"
                       style={{
@@ -964,9 +970,11 @@ export default function StaffWorkspacePage({ embedded = false } = {}) {
                           executeTicketAction(
                             (id) => api.resolveTicket(id, { staff_response: resolveResponse.trim(), note: resolveNote.trim() || undefined }),
                             'Ticket resolved.'
-                          ).then(() => {
-                            setResolveResponse('');
-                            setResolveNote('');
+                          ).then((ok) => {
+                            if (ok) {
+                              setResolveResponse('');
+                              setResolveNote('');
+                            }
                           })
                         }
                         className="btn-navy"

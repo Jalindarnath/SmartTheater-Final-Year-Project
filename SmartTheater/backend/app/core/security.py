@@ -7,6 +7,7 @@ transparently to bcrypt cost 12 on next login.
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import hmac
 from typing import Optional
 import uuid
 
@@ -84,7 +85,7 @@ def _verify_legacy_sha256_crypt(password: str, hashed: str) -> bool:
     encoded = "".join(
         _to64((c[a] << 16) | (c[b] << 8) | c[d], 4) for a, b, d in idx_groups
     ) + _to64((c[31] << 8) | c[30], 3)
-    return encoded == expected
+    return hmac.compare_digest(encoded, expected)
 
 
 def hash_password(plain_password: str) -> str:

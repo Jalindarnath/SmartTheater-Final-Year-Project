@@ -131,6 +131,11 @@ export function AuthProvider({ children }) {
     return normalized;
   };
 
+  const updateToken = useCallback((newToken) => {
+    setStoredToken(newToken);
+    setToken(newToken || null);
+  }, []);
+
   const switchPersona = import.meta.env.DEV
     ? async (personaKey) => {
         const persona = DEV_PERSONAS?.[personaKey];
@@ -150,6 +155,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         refreshUser,
+        updateToken,
         clearSession,
         switchPersona,
         DEV_PERSONAS,

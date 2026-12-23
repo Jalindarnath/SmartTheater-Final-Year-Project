@@ -32,23 +32,32 @@ from app.utils.pagination import paginate_query
 router = APIRouter(tags=["Admin Analytics"])
 
 
+def _csv_safe(value):
+    s = "" if value is None else str(value)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 def _parse_date_range(
     days: int,
     start_date: Optional[str],
     end_date: Optional[str],
-) -> tuple[datetime, datetime]:
+) -> tuple[datetime, datetime, str]:
     now = datetime.now(timezone.utc)
     if end_date:
         try:
             dt_end = datetime.fromisoformat(end_date)
             if dt_end.tzinfo is None:
                 dt_end = dt_end.replace(tzinfo=timezone.utc)
+            end_label = end_date[:10]
             if len(end_date) == 10:
-                dt_end = dt_end + timedelta(days=1)
+                dt_end = dt_end + timedelta(days=1) - timedelta(microseconds=1)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid end_date format '{end_date}'.") from exc
     else:
         dt_end = now
+        end_label = dt_end.date().isoformat()
 
     if start_date:
         try:
@@ -58,11 +67,12 @@ def _parse_date_range(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid start_date format '{start_date}'.") from exc
     else:
-        dt_start = dt_end - timedelta(days=max(1, days))
+        dt_start = dt_end - timedelta(days=max(1, days) - 1)
+        dt_start = dt_start.replace(hour=0, minute=0, second=0, microsecond=0)
 
     if dt_start > dt_end:
         raise HTTPException(status_code=422, detail="start_date must be <= end_date.")
-    return dt_start, dt_end
+    return dt_start, dt_end, end_label
 
 
 def _compute_analytics(
@@ -72,8 +82,8 @@ def _compute_analytics(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
 ) -> AdminAnalyticsResponse:
-    start, end = _parse_date_range(days, start_date, end_date)
-    span_days = max(1, min(90, (end.date() - start.date()).days or days))
+    start, end, _end_label = _parse_date_range(days, start_date, end_date)
+    span_days = max(1, min(90, (end.date() - start.date()).days + 1))
 
     total_bookings = (
         db.query(func.count(Booking.id))
@@ -87,7 +97,7 @@ def _compute_analytics(
     )
 
     net_revenue = (
-        db.query(func.sum(Booking.ticket_amount))
+        db.query(func.sum(Booking.ticket_amount - Booking.discount_amount))
         .join(Payment, Payment.booking_id == Booking.id)
         .filter(
             Booking.status == BookingStatus.confirmed,
@@ -236,9 +246,9 @@ def _compute_analytics(
         for day_key, vals in sorted(trend_buckets.items())
     ]
 
-    # Daily booking trend
+    # Daily booking trend (inclusive of end day)
     booking_trend = []
-    trend_start = end - timedelta(days=span_days)
+    trend_start = end - timedelta(days=span_days - 1)
     for i in range(span_days):
         day = trend_start + timedelta(days=i)
         day_start = day.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -255,7 +265,7 @@ def _compute_analytics(
             or 0
         )
         day_revenue = (
-            db.query(func.sum(Booking.ticket_amount))
+            db.query(func.sum(Booking.ticket_amount - Booking.discount_amount))
             .join(Payment, Payment.booking_id == Booking.id)
             .filter(
                 Booking.status == BookingStatus.confirmed,
@@ -299,8 +309,10 @@ def _compute_analytics(
         .join(Show, Show.movie_id == Movie.id)
         .join(BookingItem, BookingItem.show_id == Show.id)
         .join(Booking, Booking.id == BookingItem.booking_id)
+        .join(Payment, Payment.booking_id == Booking.id)
         .filter(
             Booking.status == BookingStatus.confirmed,
+            Payment.status == PaymentStatus.success,
             Booking.created_at >= start,
             Booking.created_at <= end,
         )
@@ -362,7 +374,7 @@ def _compute_analytics(
         category_distribution=category_distribution,
         movie_stats=movie_stats,
         sentiment_distribution=sent_counts,
-        date_range={"start_date": start.date().isoformat(), "end_date": end.date().isoformat()},
+        date_range={"start_date": start.date().isoformat(), "end_date": _end_label},
     )
 
 
@@ -424,7 +436,7 @@ def export_analytics_csv(
         writer.writerow(["ticket_category", cat["category"], cat["count"], f"{cat['percent']}%"])
 
     for mv in data.movie_stats:
-        writer.writerow(["movie", mv["title"], mv["bookings"], f"rev={mv['net_revenue']};occ={mv['occupancy']}%;revpas={mv['revpas']}"])
+        writer.writerow(["movie", _csv_safe(mv["title"]), mv["bookings"], _csv_safe(f"rev={mv['net_revenue']};occ={mv['occupancy']}%;revpas={mv['revpas']}")])
 
     buf.seek(0)
     return StreamingResponse(

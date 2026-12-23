@@ -57,6 +57,13 @@ export default function PricingManagementPage() {
   const handleSaveRow = async (showId) => {
     const d = drafts[showId];
     if (!d) return;
+    const fields = ['standard_price', 'premium_price', 'convenience_fee', 'gst_rate', 'cancellation_cutoff_hours'];
+    for (const f of fields) {
+      if (d[f] === '' || d[f] == null || !Number.isFinite(Number(d[f]))) {
+        setErrorMsg(`Please enter a valid number for ${f.replace(/_/g, ' ')}.`);
+        return;
+      }
+    }
     setSavingId(showId);
     setErrorMsg('');
     setStatusMsg('');

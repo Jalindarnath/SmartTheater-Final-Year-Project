@@ -62,7 +62,14 @@ def list_refund_requests(
         .order_by(RefundRequest.created_at.desc())
     )
     if status_filter:
-        q = q.filter(RefundRequest.status == status_filter)
+        try:
+            validated_status = RefundStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid refund status '{status_filter}'. Allowed: {[s.value for s in RefundStatus]}",
+            ) from exc
+        q = q.filter(RefundRequest.status == validated_status)
     rows = paginate_query(q, page=page, page_size=page_size, response=response)
     return [_refund_to_response(r) for r in rows]
 
@@ -88,7 +95,14 @@ def list_my_refund_requests(
         .order_by(RefundRequest.created_at.desc())
     )
     if status_filter:
-        q = q.filter(RefundRequest.status == status_filter)
+        try:
+            validated_status = RefundStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid refund status '{status_filter}'. Allowed: {[s.value for s in RefundStatus]}",
+            ) from exc
+        q = q.filter(RefundRequest.status == validated_status)
     rows = paginate_query(q, page=page, page_size=page_size, response=response)
     return [_refund_to_response(r) for r in rows]
 
@@ -108,6 +122,7 @@ def review_refund_request(
             joinedload(RefundRequest.booking).joinedload(Booking.user),
         )
         .filter(RefundRequest.id == refund_id)
+        .with_for_update(of=RefundRequest)
         .first()
     )
     if not refund_req:
@@ -125,9 +140,18 @@ def review_refund_request(
         refund_req.reason = f"{refund_req.reason or ''} | Review note: {payload.note}".strip(" |")
 
     booking = refund_req.booking
+    pending_email: Optional[tuple[str, str, str]] = None
     if payload.action == "approve":
         payment = booking.payment if booking else None
-        gw_payment_id = payment.razorpay_payment_id if payment and payment.razorpay_payment_id else "pay_mock_fallback"
+        gw_payment_id = payment.razorpay_payment_id if payment and payment.razorpay_payment_id else None
+        if not gw_payment_id:
+            if payment_service._using_mock():
+                gw_payment_id = f"pay_mock_{refund_req.id[:8]}"
+            else:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot issue live refund: payment gateway ID is missing.",
+                )
         try:
             gw_refund = payment_service.issue_refund(
                 razorpay_payment_id=gw_payment_id,
@@ -141,18 +165,18 @@ def review_refund_request(
         if payment:
             payment.status = PaymentStatus.refunded
         if booking:
-            email_service.send_email(
-                to_email=booking.contact_email,
-                subject=f"SmartTheater Refund Approved — {booking.reference}",
-                body=f"Your refund of ₹{refund_req.amount:.2f} for {booking.reference} has been approved.",
+            pending_email = (
+                booking.contact_email,
+                f"SmartTheater Refund Approved — {booking.reference}",
+                f"Your refund of ₹{refund_req.amount:.2f} for {booking.reference} has been approved.",
             )
     else:
         refund_req.status = RefundStatus.rejected
         if booking:
-            email_service.send_email(
-                to_email=booking.contact_email,
-                subject=f"SmartTheater Refund Update — {booking.reference}",
-                body=f"Your refund request for {booking.reference} was rejected. Reason: {refund_req.reason}",
+            pending_email = (
+                booking.contact_email,
+                f"SmartTheater Refund Update — {booking.reference}",
+                f"Your refund request for {booking.reference} was rejected. Reason: {refund_req.reason}",
             )
 
     record_activity(
@@ -166,4 +190,14 @@ def review_refund_request(
     )
     db.commit()
     db.refresh(refund_req)
+
+    if pending_email:
+        try:
+            email_service.send_email(
+                to_email=pending_email[0],
+                subject=pending_email[1],
+                body=pending_email[2],
+            )
+        except Exception:
+            pass
     return _refund_to_response(refund_req)

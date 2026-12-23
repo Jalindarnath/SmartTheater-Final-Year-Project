@@ -120,17 +120,29 @@ async def payment_webhook(
         )
         payment.status = PaymentStatus.failed
         payment.failure_reason = payment_entity.get("error_description") or "Payment failed via webhook"
-        if booking:
+        if booking and booking.status == BookingStatus.pending:
             booking.status = BookingStatus.cancelled
             booking.cancelled_at = datetime.now(timezone.utc)
+            if booking.discount_code_id:
+                from app.models.booking import DiscountCode
+                dc = db.query(DiscountCode).filter(DiscountCode.id == booking.discount_code_id).first()
+                if dc and dc.times_used > 0:
+                    dc.times_used -= 1
             if booking.items:
                 show_id = booking.items[0].show_id
                 seat_ids = [item.seat_id for item in booking.items]
-                db.query(ShowSeat).filter(
+                active_locks = seat_lock_service.get_locked_seat_labels(show_id)
+                seat_labels = {item.seat_id: item.seat_label for item in booking.items}
+                show_seats = db.query(ShowSeat).filter(
                     ShowSeat.show_id == show_id,
                     ShowSeat.seat_id.in_(seat_ids),
                     ShowSeat.status.in_([ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending]),
-                ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
+                ).all()
+                for ss in show_seats:
+                    holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
+                    if ss.booked_by_booking_id == booking.id or holder in (None, booking.user_id):
+                        ss.status = ShowSeatStatus.available
+                        ss.booked_by_booking_id = None
         db.commit()
 
         if booking and booking.items:

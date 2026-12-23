@@ -23,12 +23,12 @@ export default function Footer() {
           <span>© 2026 SmartTheater. A smarter way to experience cinema.</span>
         </div>
         <div style={{ display: 'flex', gap: '28px' }}>
-          <a href="#privacy" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
-            Privacy policy
-          </a>
-          <a href="#terms" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
-            Terms of service
-          </a>
+          <Link to="/support" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
+            Privacy & data requests
+          </Link>
+          <Link to="/movies" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
+            Now showing
+          </Link>
           <Link to="/support" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
             Help center
           </Link>

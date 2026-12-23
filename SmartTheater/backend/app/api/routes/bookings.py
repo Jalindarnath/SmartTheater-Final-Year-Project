@@ -91,6 +91,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
     show_datetime = None
     theater_name = None
     screen_number = None
+    cancellation_cutoff_hours = None
 
     if booking.items:
         first_item = booking.items[0]
@@ -108,6 +109,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
             show_datetime = show.show_datetime
             theater_name = show.screen.theater.name
             screen_number = show.screen.screen_number
+            cancellation_cutoff_hours = show.cancellation_cutoff_hours
 
     items = [
         BookingItemResponse(
@@ -185,6 +187,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         show_datetime=show_datetime,
         theater_name=theater_name,
         screen_number=screen_number,
+        cancellation_cutoff_hours=cancellation_cutoff_hours,
         payment=payment_summary,
         refund_request=refund_summary,
         cancellation_message=cancellation_message,
@@ -216,6 +219,31 @@ def finalize_verified_payment(
 
     if payment.status == PaymentStatus.success and booking.status == BookingStatus.confirmed:
         return booking, True, False
+    if booking.status == BookingStatus.cancelled:
+        # Never resurrect a cancelled booking on a late webhook; ensure at most one refund request exists
+        existing_refund = db.query(RefundRequest).filter(RefundRequest.booking_id == booking.id).first()
+        payment.status = PaymentStatus.success
+        payment.razorpay_payment_id = razorpay_payment_id
+        payment.signature_verified = True
+        if not existing_refund:
+            db.add(RefundRequest(
+                id=str(uuid.uuid4()),
+                booking_id=booking.id,
+                amount=booking.total_amount,
+                status=RefundStatus.pending,
+                flagged_for_review=True,
+                reason="Late payment captured after booking was cancelled.",
+            ))
+            db.commit()
+            db.refresh(booking)
+            return booking, False, True
+        db.commit()
+        db.refresh(booking)
+        return booking, True, False
+    if payment.status == PaymentStatus.success and booking.status == BookingStatus.expired:
+        existing_refund = db.query(RefundRequest).filter(RefundRequest.booking_id == booking.id).first()
+        if existing_refund:
+            return booking, True, True
 
     items = booking.items
     seat_ids = [item.seat_id for item in items]
@@ -281,28 +309,34 @@ def finalize_verified_payment(
                 pass
         return booking, False, False
 
-    # Late payment after expiry where seats were taken -> flag RefundRequest for review
+    # Late payment after expiry where seats were taken -> flag RefundRequest for review (idempotent)
     booking.status = BookingStatus.expired
-    db.add(RefundRequest(
-        id=str(uuid.uuid4()),
-        booking_id=booking.id,
-        amount=booking.total_amount,
-        status=RefundStatus.pending,
-        flagged_for_review=True,
-        reason="Late payment captured after seat hold expired; seats no longer available.",
-    ))
+    existing_refund = db.query(RefundRequest).filter(RefundRequest.booking_id == booking.id).first()
+    if not existing_refund:
+        db.add(RefundRequest(
+            id=str(uuid.uuid4()),
+            booking_id=booking.id,
+            amount=booking.total_amount,
+            status=RefundStatus.pending,
+            flagged_for_review=True,
+            reason="Late payment captured after seat hold expired; seats no longer available.",
+        ))
     db.commit()
     db.refresh(booking)
 
-    email_service.send_email(
-        to_email=booking.contact_email,
-        subject=f"SmartTheater Booking {booking.reference} — Refund Review Initiated",
-        body=(
-            f"Your payment for {booking.reference} arrived after your seat hold expired and the seats "
-            f"were no longer available. A refund request of ₹{booking.total_amount:.2f} has been flagged for review."
-        ),
-    )
-    return booking, False, True
+    if not existing_refund:
+        try:
+            email_service.send_email(
+                to_email=booking.contact_email,
+                subject=f"SmartTheater Booking {booking.reference} — Refund Review Initiated",
+                body=(
+                    f"Your payment for {booking.reference} arrived after your seat hold expired and the seats "
+                    f"were no longer available. A refund request of ₹{booking.total_amount:.2f} has been flagged for review."
+                ),
+            )
+        except Exception:
+            pass
+    return booking, bool(existing_refund), True
 
 
 @router.post("", response_model=BookingResponse, status_code=201)
@@ -418,10 +452,15 @@ def create_booking(
     discount_amount = 0.0
     if payload.discount_code:
         code_str = payload.discount_code.strip().upper()
-        discount_code_obj = db.query(DiscountCode).filter(
-            DiscountCode.code == code_str,
-            DiscountCode.is_active == True,
-        ).first()
+        discount_code_obj = (
+            db.query(DiscountCode)
+            .filter(
+                DiscountCode.code == code_str,
+                DiscountCode.is_active == True,
+            )
+            .with_for_update()
+            .first()
+        )
         if not discount_code_obj:
             raise HTTPException(status_code=400, detail="Invalid or inactive discount code.")
         if discount_code_obj.valid_from and now_utc < _ensure_utc(discount_code_obj.valid_from):
@@ -521,6 +560,26 @@ def create_payment_order(
     if booking.status != BookingStatus.pending:
         raise HTTPException(status_code=409, detail=f"Booking is in '{booking.status.value}' state.")
 
+    if booking.items:
+        show_id = booking.items[0].show_id
+        seat_ids = [item.seat_id for item in booking.items]
+        existing_seats = (
+            db.query(ShowSeat)
+            .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id.in_(seat_ids))
+            .all()
+        )
+        for ss in existing_seats:
+            if ss.status == ShowSeatStatus.booked and ss.booked_by_booking_id != booking.id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="One or more seats in this booking are no longer available.",
+                )
+            if ss.status == ShowSeatStatus.maintenance_blocked:
+                raise HTTPException(
+                    status_code=409,
+                    detail="One or more seats in this booking are blocked for maintenance.",
+                )
+
     try:
         order = payment_service.create_order(amount_inr=booking.total_amount, receipt=booking.reference)
     except payment_service.PaymentProviderError as exc:
@@ -575,14 +634,26 @@ def _fail_booking_payment(
     payment.signature_verified = False
     payment.failure_reason = failure_reason
 
+    if booking.discount_code_id:
+        dc = db.query(DiscountCode).filter(DiscountCode.id == booking.discount_code_id).first()
+        if dc and dc.times_used > 0:
+            dc.times_used -= 1
+
     if booking.items:
         show_id = booking.items[0].show_id
         seat_ids = [item.seat_id for item in booking.items]
-        db.query(ShowSeat).filter(
+        active_locks = seat_lock_service.get_locked_seat_labels(show_id)
+        seat_labels = {item.seat_id: item.seat_label for item in booking.items}
+        show_seats = db.query(ShowSeat).filter(
             ShowSeat.show_id == show_id,
             ShowSeat.seat_id.in_(seat_ids),
             ShowSeat.status.in_([ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending]),
-        ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
+        ).all()
+        for ss in show_seats:
+            holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
+            if ss.booked_by_booking_id == booking.id or holder in (None, owner_id):
+                ss.status = ShowSeatStatus.available
+                ss.booked_by_booking_id = None
 
     db.commit()
     db.refresh(booking)
@@ -698,7 +769,9 @@ def simulate_payment(
         raise HTTPException(status_code=500, detail="Payment record missing.")
 
     if payload.simulate_outcome == "success":
-        order_id = payload.razorpay_order_id or payment.razorpay_order_id
+        if payload.razorpay_order_id and payment.razorpay_order_id and payload.razorpay_order_id != payment.razorpay_order_id:
+            raise HTTPException(status_code=403, detail="Order ID does not belong to this booking.")
+        order_id = payment.razorpay_order_id
         payment_id = payload.razorpay_payment_id or f"pay_mock_{uuid.uuid4().hex[:12]}"
         booking, _, _ = finalize_verified_payment(
             db,
@@ -715,14 +788,26 @@ def simulate_payment(
     payment.signature_verified = False
     payment.failure_reason = "Simulated payment failure"
 
+    if booking.discount_code_id:
+        dc = db.query(DiscountCode).filter(DiscountCode.id == booking.discount_code_id).first()
+        if dc and dc.times_used > 0:
+            dc.times_used -= 1
+
     if booking.items:
         show_id = booking.items[0].show_id
         seat_ids = [item.seat_id for item in booking.items]
-        db.query(ShowSeat).filter(
+        active_locks = seat_lock_service.get_locked_seat_labels(show_id)
+        seat_labels = {item.seat_id: item.seat_label for item in booking.items}
+        show_seats = db.query(ShowSeat).filter(
             ShowSeat.show_id == show_id,
             ShowSeat.seat_id.in_(seat_ids),
             ShowSeat.status.in_([ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending]),
-        ).update({ShowSeat.status: ShowSeatStatus.available}, synchronize_session=False)
+        ).all()
+        for ss in show_seats:
+            holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
+            if ss.booked_by_booking_id == booking.id or holder in (None, owner_id):
+                ss.status = ShowSeatStatus.available
+                ss.booked_by_booking_id = None
 
     db.commit()
     db.refresh(booking)
@@ -862,6 +947,7 @@ def cancel_booking(
             joinedload(Booking.payment),
             joinedload(Booking.refund_requests),
         )
+        .with_for_update(of=Booking)
         .first()
     )
     if not booking:
@@ -882,18 +968,29 @@ def cancel_booking(
     seat_ids = [item.seat_id for item in booking.items]
     show_id = booking.items[0].show_id if booking.items else None
     if show_id and seat_ids:
-        db.query(ShowSeat).filter(
+        active_locks = seat_lock_service.get_locked_seat_labels(show_id)
+        seat_labels = {item.seat_id: item.seat_label for item in booking.items}
+        show_seats = db.query(ShowSeat).filter(
             ShowSeat.show_id == show_id,
             ShowSeat.seat_id.in_(seat_ids),
-        ).update(
-            {ShowSeat.status: ShowSeatStatus.available, ShowSeat.booked_by_booking_id: None},
-            synchronize_session=False,
-        )
+        ).all()
+        for ss in show_seats:
+            holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
+            if (
+                ss.booked_by_booking_id == booking.id
+                or (ss.status in (ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending) and holder in (None, current_user.id))
+            ):
+                ss.status = ShowSeatStatus.available
+                ss.booked_by_booking_id = None
 
     booking.status = BookingStatus.cancelled
     booking.cancelled_at = datetime.now(timezone.utc)
+    if booking.discount_code_id:
+        dc = db.query(DiscountCode).filter(DiscountCode.id == booking.discount_code_id).first()
+        if dc and dc.times_used > 0:
+            dc.times_used -= 1
 
-    if booking.payment and booking.payment.status == PaymentStatus.success:
+    if booking.payment and booking.payment.status == PaymentStatus.success and not booking.refund_requests:
         refund_amount = max(0.0, round(booking.ticket_amount - booking.discount_amount, 2))
         db.add(RefundRequest(
             id=str(uuid.uuid4()),
@@ -947,9 +1044,17 @@ def list_all_bookings_for_staff_or_admin(
         .order_by(Booking.created_at.desc())
     )
     if status_filter:
-        q = q.filter(Booking.status == status_filter)
+        try:
+            validated_bs = BookingStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid booking status '{status_filter}'.") from exc
+        q = q.filter(Booking.status == validated_bs)
     if payment_status:
-        q = q.filter(Payment.status == payment_status)
+        try:
+            validated_ps = PaymentStatus(payment_status)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid payment status '{payment_status}'.") from exc
+        q = q.filter(Payment.status == validated_ps)
     if search and search.strip():
         term = f"%{search.strip()}%"
         q = q.filter(
@@ -981,6 +1086,7 @@ def admin_cancel_booking(
             joinedload(Booking.refund_requests),
             joinedload(Booking.user),
         )
+        .with_for_update(of=Booking)
         .first()
     )
     if not booking:
@@ -991,16 +1097,27 @@ def admin_cancel_booking(
     seat_ids = [item.seat_id for item in booking.items]
     show_id = booking.items[0].show_id if booking.items else None
     if show_id and seat_ids:
-        db.query(ShowSeat).filter(
+        active_locks = seat_lock_service.get_locked_seat_labels(show_id)
+        seat_labels = {item.seat_id: item.seat_label for item in booking.items}
+        show_seats = db.query(ShowSeat).filter(
             ShowSeat.show_id == show_id,
             ShowSeat.seat_id.in_(seat_ids),
-        ).update(
-            {ShowSeat.status: ShowSeatStatus.available, ShowSeat.booked_by_booking_id: None},
-            synchronize_session=False,
-        )
+        ).all()
+        for ss in show_seats:
+            holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
+            if (
+                ss.booked_by_booking_id == booking.id
+                or (ss.status in (ShowSeatStatus.locked_temporary, ShowSeatStatus.booking_pending) and holder in (None, booking.user_id))
+            ):
+                ss.status = ShowSeatStatus.available
+                ss.booked_by_booking_id = None
 
     booking.status = BookingStatus.cancelled
     booking.cancelled_at = datetime.now(timezone.utc)
+    if booking.discount_code_id:
+        dc = db.query(DiscountCode).filter(DiscountCode.id == booking.discount_code_id).first()
+        if dc and dc.times_used > 0:
+            dc.times_used -= 1
 
     if booking.payment and booking.payment.status == PaymentStatus.success and not booking.refund_requests:
         refund_amount = max(0.0, round(booking.ticket_amount - booking.discount_amount, 2))
@@ -1022,6 +1139,16 @@ def admin_cancel_booking(
     )
     db.commit()
     db.refresh(booking)
+
+    if booking.items and booking.user_id:
+        try:
+            seat_lock_service.release_seat_locks(
+                booking.items[0].show_id,
+                [item.seat_label for item in booking.items],
+                owner_id=booking.user_id,
+            )
+        except seat_lock_service.RedisUnavailableError:
+            pass
     return _booking_to_response(booking, db)
 
 
@@ -1047,7 +1174,11 @@ def list_all_payments_for_staff_or_admin(
         .order_by(Payment.created_at.desc())
     )
     if status_filter:
-        q = q.filter(Payment.status == status_filter)
+        try:
+            validated_ps = PaymentStatus(status_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid payment status '{status_filter}'.") from exc
+        q = q.filter(Payment.status == validated_ps)
     if search and search.strip():
         term = f"%{search.strip()}%"
         q = q.filter(
