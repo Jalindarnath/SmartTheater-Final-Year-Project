@@ -1,18 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useCity } from '../contexts/CityContext';
 import NavbarMovieSearch from './NavbarMovieSearch';
-import NavbarMenuDrawer from './NavbarMenuDrawer';
 import { ROLES } from '../utils/formatters';
 import {
   MapPin,
   ChevronDown,
-  Menu,
+  Film,
   Headphones,
   Ticket,
   LayoutDashboard,
-  UserCog,
+  Settings,
+  ShieldCheck,
+  RotateCcw,
   LogOut,
   LogIn,
   UserPlus,
@@ -24,8 +25,26 @@ export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [menuOpen, setMenuOpen] = useState(false);
+  const userMenuRef = useRef(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!userMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [userMenuOpen]);
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/' || location.pathname === '/movies';
@@ -72,31 +91,8 @@ export default function Navbar() {
           gap: '16px',
         }}
       >
-        {/* Left: Menu Button, Brand Logo, Search & Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: 0 }}>
-          <button
-            type="button"
-            aria-label="Open navigation menu"
-            onClick={() => {
-              setUserMenuOpen(false);
-              setMenuOpen(true);
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '38px',
-              height: '38px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-secondary)',
-              color: 'var(--text-main)',
-              flexShrink: 0,
-            }}
-          >
-            <Menu size={20} />
-          </button>
-
+        {/* Left: Brand Logo, Search & Navigation */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flex: 1, minWidth: 0 }}>
           <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
               <circle cx="16" cy="16" r="14" stroke="#0d9488" strokeWidth="2.5" />
@@ -291,13 +287,12 @@ export default function Navbar() {
               </Link>
             </div>
           ) : (
-            <div style={{ position: 'relative' }}>
+            <div ref={userMenuRef} style={{ position: 'relative' }}>
               <button
                 type="button"
                 aria-label="Account menu"
-                onClick={() => {
-                  setUserMenuOpen(!userMenuOpen);
-                }}
+                aria-expanded={userMenuOpen}
+                onClick={() => setUserMenuOpen((v) => !v)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -340,10 +335,13 @@ export default function Navbar() {
                     borderRadius: 'var(--radius-md)',
                     boxShadow: 'var(--shadow-lg)',
                     padding: '10px',
-                    minWidth: '250px',
-                    zIndex: 200,
+                    width: '290px',
+                    maxHeight: '82vh',
+                    overflowY: 'auto',
+                    zIndex: 250,
                   }}
                 >
+                  {/* User Header */}
                   <div style={{ padding: '6px 12px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
                     <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-main)' }}>
                       {user.full_name}
@@ -367,117 +365,117 @@ export default function Navbar() {
                     </div>
                   </div>
 
+                  {/* Explore & Bookings */}
                   <div style={{ padding: '8px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-dim)', padding: '2px 12px 4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Explore & Bookings
+                    </div>
+                    <Link
+                      to="/movies"
+                      onClick={() => setUserMenuOpen(false)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                    >
+                      <Film size={16} color="var(--text-muted)" />
+                      <span>Movies & Showtimes</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        openCityModal();
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)', textAlign: 'left' }}
+                    >
+                      <MapPin size={16} color="var(--teal-primary)" />
+                      <span style={{ flex: 1 }}>City</span>
+                      <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>{currentCity}</span>
+                    </button>
+
                     <Link
                       to="/my-bookings"
                       onClick={() => setUserMenuOpen(false)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        fontSize: '0.86rem',
-                        color: 'var(--text-main)',
-                        borderRadius: 'var(--radius-sm)',
-                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
                     >
                       <Ticket size={16} color="var(--text-muted)" />
-                      <span>My Bookings</span>
+                      <span>My Bookings & Refunds</span>
+                    </Link>
+
+                    <Link
+                      to="/support"
+                      onClick={() => setUserMenuOpen(false)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                    >
+                      <Headphones size={16} color="var(--text-muted)" />
+                      <span>Help & Support</span>
                     </Link>
 
                     <Link
                       to="/profile"
                       onClick={() => setUserMenuOpen(false)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        fontSize: '0.86rem',
-                        color: 'var(--text-main)',
-                        borderRadius: 'var(--radius-sm)',
-                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
                     >
-                      <UserCog size={16} color="var(--text-muted)" />
-                      <span>Profile & Settings</span>
+                      <Settings size={16} color="var(--text-muted)" />
+                      <span>Settings</span>
                     </Link>
+                  </div>
 
-                    {isStaff && (
-                      <>
-                        <Link
-                          to="/support/dashboard"
-                          onClick={() => setUserMenuOpen(false)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '8px 12px',
-                            fontSize: '0.86rem',
-                            color: 'var(--text-main)',
-                            borderRadius: 'var(--radius-sm)',
-                          }}
-                        >
-                          <Headphones size={16} color="var(--teal-primary)" />
-                          <span>Support Dashboard</span>
-                        </Link>
-                        <Link
-                          to="/support/dashboard?tab=bookings"
-                          onClick={() => setUserMenuOpen(false)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '8px 12px',
-                            fontSize: '0.86rem',
-                            color: 'var(--text-main)',
-                            borderRadius: 'var(--radius-sm)',
-                          }}
-                        >
-                          <Ticket size={16} color="var(--teal-primary)" />
-                          <span>Bookings & Payments</span>
-                        </Link>
-                        <Link
-                          to="/support/dashboard?tab=refunds"
-                          onClick={() => setUserMenuOpen(false)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '8px 12px',
-                            fontSize: '0.86rem',
-                            color: 'var(--text-main)',
-                            borderRadius: 'var(--radius-sm)',
-                          }}
-                        >
-                          <Ticket size={16} color="var(--warning)" />
-                          <span>Refund Queue</span>
-                        </Link>
-                      </>
-                    )}
-
-                    {isStaff && (
+                  {/* Staff & Admin Workspace */}
+                  {isStaff && (
+                    <div style={{ padding: '8px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-dim)', padding: '2px 12px 4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {isAdmin ? 'Staff & Administration' : 'Staff Workspace'}
+                      </div>
+                      <Link
+                        to="/support/dashboard"
+                        onClick={() => setUserMenuOpen(false)}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                      >
+                        <Headphones size={16} color="var(--teal-primary)" />
+                        <span>Support Dashboard</span>
+                      </Link>
+                      <Link
+                        to="/support/dashboard?tab=bookings"
+                        onClick={() => setUserMenuOpen(false)}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                      >
+                        <Ticket size={16} color="var(--teal-primary)" />
+                        <span>Bookings & Payments</span>
+                      </Link>
+                      <Link
+                        to="/support/dashboard?tab=refunds"
+                        onClick={() => setUserMenuOpen(false)}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                      >
+                        <RotateCcw size={16} color="var(--warning)" />
+                        <span>Refund Queue</span>
+                      </Link>
                       <Link
                         to="/admin/analytics"
                         onClick={() => setUserMenuOpen(false)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          padding: '8px 12px',
-                          fontSize: '0.86rem',
-                          color: 'var(--text-main)',
-                          borderRadius: 'var(--radius-sm)',
-                        }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
                       >
                         <LayoutDashboard size={16} color="#3b82f6" />
                         <span>Analytics Overview</span>
                       </Link>
-                    )}
-                  </div>
+                      {isAdmin && (
+                        <a
+                          href={import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => setUserMenuOpen(false)}
+                          style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                        >
+                          <ShieldCheck size={16} color="var(--teal-primary)" />
+                          <span>Open Admin Panel</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
 
                   {import.meta.env.DEV && DEV_PERSONAS && (
                     <div style={{ padding: '8px 6px', borderBottom: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', padding: '0 6px 6px', textTransform: 'uppercase' }}>
+                      <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-dim)', padding: '0 6px 6px', textTransform: 'uppercase' }}>
                         Dev Switch Persona
                       </div>
                       {Object.entries(DEV_PERSONAS).map(([key, persona]) => (
@@ -490,8 +488,8 @@ export default function Navbar() {
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             width: '100%',
-                            padding: '6px 8px',
-                            fontSize: '0.82rem',
+                            padding: '5px 8px',
+                            fontSize: '0.8rem',
                             color: 'var(--text-main)',
                             borderRadius: 'var(--radius-sm)',
                           }}
@@ -529,7 +527,6 @@ export default function Navbar() {
           )}
         </div>
       </div>
-      <NavbarMenuDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />
     </nav>
   );
 }
