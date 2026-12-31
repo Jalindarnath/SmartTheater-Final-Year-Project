@@ -16,7 +16,7 @@ export default function ScreenSeatManagementPage() {
 
   // Create Theater Modal
   const [theaterOpen, setTheaterOpen] = useState(false);
-  const [theaterForm, setTheaterForm] = useState({ name: '', location: '', distance_km: '' });
+  const [theaterForm, setTheaterForm] = useState({ name: '', location: '', city: 'Nashik', distance_km: '' });
 
   // Create Screen Modal
   const [screenOpen, setScreenOpen] = useState(false);
@@ -96,6 +96,7 @@ export default function ScreenSeatManagementPage() {
       const created = await adminApi.createTheater({
         name: theaterForm.name.trim(),
         location: theaterForm.location.trim(),
+        city: theaterForm.city.trim() || 'Nashik',
         distance_km: theaterForm.distance_km === '' ? null : Number(theaterForm.distance_km),
       });
       setStatusMsg(`Created theater '${created.name}'.`);
@@ -217,7 +218,7 @@ export default function ScreenSeatManagementPage() {
               {theaters.map((t) => (
                 <div key={t.id} style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', fontSize: '0.84rem' }}>
                   <div style={{ fontWeight: 700 }}>{t.name}</div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>{t.location}</div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>{t.city ? `${t.city} · ` : ''}{t.location}</div>
                 </div>
               ))}
             </div>
@@ -368,6 +369,10 @@ export default function ScreenSeatManagementPage() {
           <div>
             <label htmlFor="th-name" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Theater Name *</label>
             <input id="th-name" required value={theaterForm.name} onChange={(e) => setTheaterForm((f) => ({ ...f, name: e.target.value }))} className="input-field" />
+          </div>
+          <div>
+            <label htmlFor="th-city" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>City *</label>
+            <input id="th-city" required value={theaterForm.city} onChange={(e) => setTheaterForm((f) => ({ ...f, city: e.target.value }))} placeholder="e.g. Nashik, Pune, Mumbai" className="input-field" />
           </div>
           <div>
             <label htmlFor="th-loc" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Location *</label>

@@ -385,3 +385,16 @@ input, select, textarea {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
+
+@keyframes st-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: st-spin 0.8s linear infinite;
+}

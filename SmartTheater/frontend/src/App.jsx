@@ -3,8 +3,10 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { BookingProvider } from './contexts/BookingContext';
+import { CityProvider } from './contexts/CityContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import CitySelectorModal from './components/CitySelectorModal';
 import ProtectedRoute from './components/ProtectedRoute';
 import { ROLES } from './utils/formatters';
 
@@ -31,10 +33,12 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <BookingProvider>
+        <CityProvider>
+          <BookingProvider>
           <BrowserRouter>
             <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', background: 'var(--bg-base)' }}>
               <Navbar />
+              <CitySelectorModal />
               <main style={{ flex: 1 }}>
                 <Routes>
                   {/* Public Discovery & Auth */}
@@ -130,6 +134,7 @@ export default function App() {
             </div>
           </BrowserRouter>
         </BookingProvider>
+        </CityProvider>
       </AuthProvider>
     </ThemeProvider>
   );

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../services/api';
 import { useBooking } from '../contexts/BookingContext';
+import { useCity } from '../contexts/CityContext';
 import {
   formatINR,
   formatISTDate,
@@ -26,6 +27,7 @@ export default function MovieDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { setSelectedMovie, setSelectedShow } = useBooking();
+  const { currentCity } = useCity();
 
   const dateTabs = useMemo(() => getNextDaysIST(7), []);
 
@@ -46,7 +48,7 @@ export default function MovieDetailsPage() {
       try {
         const [movieRes, allUpcoming] = await Promise.all([
           api.getMovieDetail(id),
-          api.getMovieShows(id),
+          api.getMovieShows(id, { city: currentCity || undefined }),
         ]);
         if (!active) return;
         setMovie(movieRes);
@@ -69,7 +71,7 @@ export default function MovieDetailsPage() {
     return () => {
       active = false;
     };
-  }, [id, dateTabs]);
+  }, [id, dateTabs, currentCity]);
 
   // Fetch shows for selected date via ?date=YYYY-MM-DD
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function MovieDetailsPage() {
       if (!id || !selectedDateKey) return;
       setLoadingShows(true);
       try {
-        const list = await api.getMovieShows(id, { date: selectedDateKey });
+        const list = await api.getMovieShows(id, { date: selectedDateKey, city: currentCity || undefined });
         if (!active) return;
         const rows = Array.isArray(list) ? list : [];
         setShows(rows);
@@ -96,7 +98,7 @@ export default function MovieDetailsPage() {
     return () => {
       active = false;
     };
-  }, [id, selectedDateKey]);
+  }, [id, selectedDateKey, currentCity]);
 
   const theaterGroups = useMemo(() => {
     const groups = new Map();
@@ -300,7 +302,7 @@ export default function MovieDetailsPage() {
               <h2 style={{ fontSize: '1.6rem', fontWeight: 800 }}>Find your show</h2>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
                 <MapPin size={15} color="var(--teal-primary)" />
-                <span>All times in IST</span>
+                <span>{currentCity} · All times in IST</span>
               </div>
             </div>
 

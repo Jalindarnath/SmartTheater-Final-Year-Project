@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { useCity } from '../contexts/CityContext';
 import { ROLES } from '../utils/formatters';
 import {
   MapPin,
@@ -21,13 +22,12 @@ import {
 export default function Navbar() {
   const { user, loading, logout, switchPersona, DEV_PERSONAS } = useAuth();
   const { themePreference, resolvedTheme, setThemeMode } = useTheme();
+  const { currentCity, openCityModal } = useCity();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [locationOpen, setLocationOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [currentCity, setCurrentCity] = useState('Nashik');
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/' || location.pathname === '/movies';
@@ -36,8 +36,6 @@ export default function Navbar() {
 
   const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
   const isAdmin = user?.role === ROLES.ADMINISTRATOR;
-
-  const cities = ['Nashik', 'Pune', 'Mumbai', 'Chhatrapati Sambhajinagar', 'Nagpur'];
 
   const handleLogout = async () => {
     setUserMenuOpen(false);
@@ -227,70 +225,32 @@ export default function Navbar() {
 
         {/* Right Section: Location + Theme Switcher + User Profile or Auth CTAs */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          {/* Location Dropdown */}
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => {
-                setLocationOpen(!locationOpen);
-                setUserMenuOpen(false);
-                setThemeMenuOpen(false);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.9rem',
-                fontWeight: 500,
-                color: 'var(--text-main)',
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-md)',
-              }}
-            >
-              <MapPin size={16} color="var(--text-muted)" />
-              <span>{currentCity}</span>
-              <ChevronDown size={14} color="var(--text-muted)" />
-            </button>
-
-            {locationOpen && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '110%',
-                  right: 0,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-lg)',
-                  padding: '6px 0',
-                  minWidth: '150px',
-                  zIndex: 200,
-                }}
-              >
-                {cities.map((city) => (
-                  <button
-                    key={city}
-                    type="button"
-                    onClick={() => {
-                      setCurrentCity(city);
-                      setLocationOpen(false);
-                    }}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '8px 16px',
-                      fontSize: '0.88rem',
-                      color: city === currentCity ? 'var(--teal-primary)' : 'var(--text-main)',
-                      fontWeight: city === currentCity ? 600 : 400,
-                      background: city === currentCity ? 'var(--teal-soft)' : 'transparent',
-                    }}
-                  >
-                    {city}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Location Modal Trigger */}
+          <button
+            type="button"
+            aria-label={`Select city (current: ${currentCity})`}
+            onClick={() => {
+              setUserMenuOpen(false);
+              setThemeMenuOpen(false);
+              openCityModal();
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.9rem',
+              fontWeight: 600,
+              color: 'var(--text-main)',
+              padding: '6px 12px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-secondary)',
+            }}
+          >
+            <MapPin size={16} color="var(--teal-primary)" />
+            <span>{currentCity}</span>
+            <ChevronDown size={14} color="var(--text-muted)" />
+          </button>
 
           {/* Theme Switcher */}
           <div style={{ position: 'relative' }}>
@@ -298,7 +258,6 @@ export default function Navbar() {
               type="button"
               onClick={() => {
                 setThemeMenuOpen(!themeMenuOpen);
-                setLocationOpen(false);
                 setUserMenuOpen(false);
               }}
               title={`Current Theme: ${themePreference === 'system' ? `System (${resolvedTheme})` : themePreference}`}
@@ -436,7 +395,6 @@ export default function Navbar() {
                 aria-label="Account menu"
                 onClick={() => {
                   setUserMenuOpen(!userMenuOpen);
-                  setLocationOpen(false);
                   setThemeMenuOpen(false);
                 }}
                 style={{

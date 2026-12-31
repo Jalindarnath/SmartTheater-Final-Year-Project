@@ -103,14 +103,17 @@ def _get_or_create_movie(db, data: dict) -> Movie:
     return movie
 
 
-def _get_or_create_theater(db, *, name: str, location: str, distance_km: float) -> Theater:
+def _get_or_create_theater(db, *, name: str, location: str, distance_km: float, city: str = "Nashik") -> Theater:
     theater = db.query(Theater).filter(Theater.name == name).first()
     if theater:
+        if not getattr(theater, "city", None):
+            theater.city = city
         return theater
     theater = Theater(
         id=str(uuid.uuid4()),
         name=name,
         location=location,
+        city=city,
         distance_km=distance_km,
         is_active=True,
     )
@@ -379,17 +382,19 @@ def seed(db_session=None):
         ]
         movies = {spec["title"]: _get_or_create_movie(db, spec) for spec in movie_specs}
 
-        # ── 3. Theaters, Screens & Physical Seats ─────────────────
+        # ── 3. Theaters, Screens & Physical Seats (Nashik primary) ─
         cinepolis = _get_or_create_theater(
             db,
             name="PVR · City Centre Mall",
             location="Untwadi Road, Nashik",
+            city="Nashik",
             distance_km=3.2,
         )
         pvr = _get_or_create_theater(
             db,
             name="INOX · College Road",
             location="College Road, Nashik",
+            city="Nashik",
             distance_km=5.8,
         )
 
@@ -461,6 +466,135 @@ def seed(db_session=None):
                     screen_seats=screen_seats,
                 )
                 created_shows_by_movie.setdefault(movie.title, []).append(sh)
+
+        # ── 4b. Pan-India Multi-City Theaters & Realistic Pricing ─
+        india_theaters = [
+            # Maharashtra
+            ("Nashik", "Cinepolis · Nashik Central Mall", "Canada Corner, Nashik", 2.4, "Dolby Atmos", 200.0, 310.0, (13, 15)),
+            ("Nashik", "Regalia Cinemas · Gangapur Road", "Gangapur Road, Nashik", 4.7, "2D", 170.0, 260.0, (17, 45)),
+            ("Pune", "PVR · Pavillion Mall", "Senapati Bapat Road, Pune", 2.8, "IMAX 2D", 250.0, 380.0, (11, 15)),
+            ("Pune", "INOX · Bund Garden", "Bund Garden Road, Pune", 4.6, "Dolby Atmos", 220.0, 340.0, (18, 45)),
+            ("Pune", "Cinepolis · Seasons Mall", "Magarpatta City, Hadapsar, Pune", 7.3, "Dolby Atmos", 230.0, 360.0, (14, 0)),
+            ("Pune", "City Pride · Kothrud", "Kothrud, Pune", 5.1, "2D", 180.0, 280.0, (20, 15)),
+            ("Mumbai", "PVR ICON · Oberoi Mall", "Goregaon East, Mumbai", 6.2, "IMAX 2D", 360.0, 550.0, (12, 30)),
+            ("Mumbai", "INOX · Nariman Point", "CR2 Mall, Nariman Point, Mumbai", 8.4, "Dolby Atmos", 320.0, 490.0, (19, 15)),
+            ("Mumbai", "Cinepolis · Andheri West", "Fun Republic Mall, Andheri West, Mumbai", 5.5, "Dolby Atmos", 330.0, 510.0, (15, 30)),
+            ("Mumbai", "PVR · Lower Parel", "Phoenix Palladium, Lower Parel, Mumbai", 7.0, "IMAX 2D", 390.0, 620.0, (21, 0)),
+            ("Thane", "Cinepolis · Viviana Mall", "Eastern Express Hwy, Thane West", 3.2, "IMAX 2D", 280.0, 440.0, (12, 0)),
+            ("Thane", "INOX · Korum Mall", "Samata Nagar, Thane West", 4.0, "Dolby Atmos", 240.0, 380.0, (18, 30)),
+            ("Navi Mumbai", "Cinepolis · Seawoods Grand Central", "Seawoods, Nerul, Navi Mumbai", 3.8, "IMAX 2D", 270.0, 420.0, (13, 45)),
+            ("Navi Mumbai", "INOX · Raghuleela Mall", "Vashi, Navi Mumbai", 5.1, "2D", 220.0, 340.0, (19, 0)),
+            ("Nagpur", "Cinepolis · VR Nagpur", "Rambagh, Nagpur", 3.5, "Dolby Atmos", 190.0, 290.0, (15, 0)),
+            ("Nagpur", "PVR · Empress Mall", "Empress City, Gandhi Sagar, Nagpur", 2.9, "2D", 170.0, 260.0, (18, 15)),
+            ("Nagpur", "INOX · Jaswant Tuli Mall", "Indora Square, Nagpur", 5.4, "Dolby Atmos", 180.0, 270.0, (20, 45)),
+            ("Chhatrapati Sambhajinagar", "PVR · Prozone Mall", "API Corner, Chikalthana, Chhatrapati Sambhajinagar", 4.1, "2D", 170.0, 270.0, (16, 30)),
+            ("Chhatrapati Sambhajinagar", "INOX · Tapadia Town Centre", "CIDCO, Chhatrapati Sambhajinagar", 3.0, "Dolby Atmos", 180.0, 280.0, (19, 30)),
+            ("Kolhapur", "INOX · Reliance Mall", "E Ward, Kolhapur", 2.6, "2D", 160.0, 250.0, (14, 15)),
+            ("Kolhapur", "PVR · DYP City Mall", "Kasaba Bawada, Kolhapur", 4.3, "Dolby Atmos", 170.0, 270.0, (19, 0)),
+            # West & Central India
+            ("Ahmedabad", "PVR · Acropolis Mall", "Thaltej, SG Highway, Ahmedabad", 4.5, "IMAX 2D", 240.0, 370.0, (12, 15)),
+            ("Ahmedabad", "Cinepolis · AlphaOne Mall", "Vastrapur, Ahmedabad", 3.9, "Dolby Atmos", 220.0, 340.0, (17, 30)),
+            ("Ahmedabad", "INOX · Himalaya Mall", "Drive In Road, Ahmedabad", 5.2, "2D", 190.0, 290.0, (20, 30)),
+            ("Surat", "PVR · RahulRaj Mall", "Dumas Road, Piplod, Surat", 4.0, "Dolby Atmos", 210.0, 330.0, (13, 0)),
+            ("Surat", "INOX · VR Surat", "Dumas Road, Magdalla, Surat", 5.8, "IMAX 2D", 230.0, 360.0, (19, 15)),
+            ("Vadodara", "INOX · Taksh Galaxy Mall", "Waghodia Road, Vadodara", 3.7, "2D", 180.0, 280.0, (14, 45)),
+            ("Vadodara", "Cinepolis · Inorbit Mall", "Gorwa Road, Vadodara", 4.9, "Dolby Atmos", 200.0, 310.0, (19, 45)),
+            ("Indore", "PVR · Treasure Island Mall", "MG Road, South Tukoganj, Indore", 2.2, "Dolby Atmos", 200.0, 310.0, (13, 30)),
+            ("Indore", "INOX · C21 Mall", "AB Road, Vijay Nagar, Indore", 5.1, "2D", 180.0, 280.0, (19, 0)),
+            ("Bhopal", "Cinepolis · DB City Mall", "MP Nagar, Bhopal", 3.3, "Dolby Atmos", 190.0, 290.0, (14, 0)),
+            ("Bhopal", "PVR · Aura Mall", "Trilanga, Bhopal", 6.1, "2D", 170.0, 260.0, (18, 45)),
+            ("Jaipur", "Raj Mandir Cinema", "Bhagwan Das Road, Panch Batti, Jaipur", 2.1, "2D", 160.0, 250.0, (12, 30)),
+            ("Jaipur", "PVR · Mall of Jaipur", "Vaishali Nagar, Jaipur", 5.7, "IMAX 2D", 230.0, 360.0, (17, 15)),
+            ("Jaipur", "INOX · World Trade Park", "Malviya Nagar, Jaipur", 6.4, "Dolby Atmos", 220.0, 340.0, (20, 15)),
+            ("Goa", "INOX · Panjim", "Old GMC Heritage Precinct, Panaji, Goa", 1.8, "Dolby Atmos", 220.0, 350.0, (15, 15)),
+            ("Goa", "PVR · Mall De Goa", "Porvorim, Bardez, Goa", 5.2, "2D", 210.0, 330.0, (19, 30)),
+            # North India
+            ("Delhi NCR", "PVR Director's Cut · Ambience", "Vasant Kunj, New Delhi", 7.1, "IMAX 2D", 310.0, 490.0, (13, 0)),
+            ("Delhi NCR", "INOX · Nehru Place", "Nehru Place, New Delhi", 5.4, "Dolby Atmos", 260.0, 410.0, (20, 0)),
+            ("Delhi NCR", "PVR · Select Citywalk", "Saket, New Delhi", 6.8, "IMAX 2D", 340.0, 540.0, (15, 0)),
+            ("Delhi NCR", "Cinepolis · DLF Avenue", "Saket District Centre, New Delhi", 7.0, "Dolby Atmos", 290.0, 450.0, (18, 30)),
+            ("Gurugram", "PVR · Ambience Mall Gurugram", "NH-8, DLF Phase 3, Gurugram", 4.4, "IMAX 2D", 320.0, 510.0, (12, 45)),
+            ("Gurugram", "INOX · Ardee Mall", "Sector 52, Gurugram", 5.9, "Dolby Atmos", 270.0, 420.0, (19, 15)),
+            ("Noida", "PVR · DLF Mall of India", "Sector 18, Noida", 2.9, "IMAX 2D", 300.0, 470.0, (13, 15)),
+            ("Noida", "Cinepolis · Gardens Galleria", "Sector 38A, Noida", 3.6, "Dolby Atmos", 250.0, 390.0, (19, 45)),
+            ("Chandigarh", "PVR · Elante Mall", "Industrial Area Phase 1, Chandigarh", 3.8, "IMAX 2D", 250.0, 390.0, (14, 0)),
+            ("Chandigarh", "Cinepolis · Jagat Mall", "Sector 17, Chandigarh", 2.1, "Dolby Atmos", 210.0, 330.0, (18, 30)),
+            ("Lucknow", "PVR · Phoenix Palassio", "Gomti Nagar Extension, Lucknow", 6.2, "IMAX 2D", 220.0, 350.0, (13, 45)),
+            ("Lucknow", "INOX · Lulu Mall Lucknow", "Sushant Golf City, Lucknow", 7.4, "Dolby Atmos", 210.0, 330.0, (19, 0)),
+            ("Kanpur", "PVR · Z Square Mall", "MG Road, Civil Lines, Kanpur", 2.4, "Dolby Atmos", 190.0, 290.0, (15, 30)),
+            # South India
+            ("Bengaluru", "Cinepolis · Nexus Shantiniketan", "Whitefield, Bengaluru", 6.0, "IMAX 2D", 300.0, 460.0, (14, 0)),
+            ("Bengaluru", "PVR · Phoenix Marketcity", "Mahadevapura, Bengaluru", 5.2, "Dolby Atmos", 280.0, 430.0, (20, 30)),
+            ("Bengaluru", "PVR · Orion Mall", "Rajajinagar, Bengaluru", 4.7, "IMAX 2D", 310.0, 480.0, (11, 30)),
+            ("Bengaluru", "INOX · Garuda Mall", "Magrath Road, Ashok Nagar, Bengaluru", 2.9, "Dolby Atmos", 270.0, 420.0, (17, 45)),
+            ("Hyderabad", "AMB Cinemas · Gachibowli", "Gachibowli, Hyderabad", 4.9, "Dolby Atmos", 220.0, 350.0, (13, 30)),
+            ("Hyderabad", "PVR · Banjara Hills", "Banjara Hills, Hyderabad", 3.9, "2D", 200.0, 310.0, (19, 0)),
+            ("Hyderabad", "Prasads Multiplex", "Necklace Road, Hyderabad", 3.1, "IMAX 2D", 210.0, 320.0, (11, 15)),
+            ("Hyderabad", "INOX · GVK One Mall", "Road No. 1, Banjara Hills, Hyderabad", 4.3, "Dolby Atmos", 200.0, 310.0, (17, 0)),
+            ("Chennai", "SPI Sathyam Cinemas", "Royapettah, Chennai", 3.1, "Dolby Atmos", 160.0, 250.0, (11, 45)),
+            ("Chennai", "PVR · Velachery", "Grand Mall, Velachery, Chennai", 6.8, "2D", 150.0, 230.0, (18, 15)),
+            ("Chennai", "INOX · Marina Mall", "OMR, Egattur, Chennai", 9.2, "Dolby Atmos", 160.0, 250.0, (20, 30)),
+            ("Kochi", "PVR · Lulu Mall Kochi", "Edappally, Kochi", 5.5, "IMAX 2D", 210.0, 340.0, (13, 0)),
+            ("Kochi", "Cinepolis · Centre Square Mall", "MG Road, Ernakulam, Kochi", 2.6, "Dolby Atmos", 190.0, 300.0, (19, 15)),
+            ("Coimbatore", "PVR · Brookefields Mall", "Brooke Bond Road, Coimbatore", 2.8, "Dolby Atmos", 160.0, 240.0, (14, 30)),
+            ("Coimbatore", "INOX · Prozone Mall Coimbatore", "Sathy Road, Coimbatore", 6.1, "2D", 150.0, 230.0, (19, 0)),
+            ("Mysuru", "PVR · Forum Centre City", "Nazarbad, Mysuru", 2.7, "Dolby Atmos", 180.0, 280.0, (16, 0)),
+            ("Visakhapatnam", "INOX · CMR Central", "Maddilapalem, Visakhapatnam", 3.4, "Dolby Atmos", 160.0, 250.0, (14, 15)),
+            ("Visakhapatnam", "Varun Beach INOX", "Beach Road, Visakhapatnam", 2.5, "2D", 170.0, 260.0, (19, 30)),
+            # East India
+            ("Kolkata", "INOX · South City Mall", "Prince Anwar Shah Road, Kolkata", 4.2, "IMAX 2D", 210.0, 320.0, (14, 30)),
+            ("Kolkata", "Cinepolis · Acropolis Mall", "Rajdanga Main Road, Kolkata", 5.5, "Dolby Atmos", 190.0, 290.0, (19, 45)),
+            ("Kolkata", "PVR · Mani Square Mall", "EM Bypass, Kankurgachi, Kolkata", 4.8, "Dolby Atmos", 200.0, 310.0, (12, 0)),
+            ("Bhubaneswar", "INOX · Esplanade One", "Rasulgarh, Bhubaneswar", 3.9, "Dolby Atmos", 180.0, 280.0, (15, 0)),
+            ("Bhubaneswar", "Cinepolis · Symphony Mall", "Rudrapur, Bhubaneswar", 6.5, "2D", 160.0, 250.0, (19, 15)),
+            ("Guwahati", "PVR · City Centre Guwahati", "GS Road, Christian Basti, Guwahati", 3.2, "Dolby Atmos", 190.0, 300.0, (14, 30)),
+            ("Guwahati", "Cinepolis · Central Mall", "GS Road, Bhangagarh, Guwahati", 4.1, "2D", 170.0, 260.0, (18, 45)),
+            ("Patna", "Cinepolis · P&M Mall", "Patliputra Industrial Area, Patna", 4.3, "Dolby Atmos", 180.0, 280.0, (15, 15)),
+            ("Patna", "INOX · City Centre Patna", "Buddh Marg, Patna", 2.0, "2D", 160.0, 250.0, (19, 0)),
+        ]
+        rows_compact = ["A", "B", "C", "D", "E", "F"]
+        movie_list = [
+            movies["Avengers: Endgame"],
+            movies["Spider-Man: No Way Home"],
+            movies["Doctor Strange in the Multiverse of Madness"],
+            movies["Guardians of the Galaxy Vol. 3"],
+        ]
+        for city_name, th_name, th_loc, dist, fmt, std_p, prem_p, (hh, mm) in india_theaters:
+            th = _get_or_create_theater(
+                db, name=th_name, location=th_loc, city=city_name, distance_km=dist
+            )
+            sc = _get_or_create_screen(
+                db, theater_id=th.id, screen_number=1,
+                screen_format=fmt, total_rows=6, total_cols=8,
+            )
+            sc_seats = _ensure_screen_seats(db, sc, rows_compact, 8)
+            for idx, mv in enumerate(movie_list):
+                existing_mv = (
+                    db.query(Show)
+                    .filter(
+                        Show.movie_id == mv.id,
+                        Show.screen_id == sc.id,
+                        Show.show_datetime > now,
+                    )
+                    .first()
+                )
+                if existing_mv:
+                    continue
+                # Spread across the next 3 days relative to now (in UTC, avoiding overlap)
+                base_hour = (hh + idx * 3) % 24
+                day_offset = 1 + (idx // 2)
+                slot_dt = (now + timedelta(days=day_offset)).replace(
+                    hour=base_hour, minute=mm, second=0, microsecond=0
+                )
+                _ensure_show_with_seats(
+                    db,
+                    movie=mv,
+                    screen=sc,
+                    show_dt=slot_dt,
+                    standard_price=std_p,
+                    premium_price=prem_p,
+                    screen_seats=sc_seats,
+                )
 
         # ── 5. Discount Codes ─────────────────────────────────────
         discount_specs = [

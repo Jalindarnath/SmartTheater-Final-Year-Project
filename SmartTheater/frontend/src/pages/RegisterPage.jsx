@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Mail, Phone, User as UserIcon, Lock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useCity } from '../contexts/CityContext';
 
 export default function RegisterPage() {
   const { register } = useAuth();
+  const { promptCitySelection } = useCity();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -43,6 +45,7 @@ export default function RegisterPage() {
         mobile: mobile.trim() || undefined,
         password,
       });
+      promptCitySelection();
       navigate(fromPath === '/login' || fromPath === '/register' ? '/' : fromPath, { replace: true });
     } catch (err) {
       setErrorMessage(err.message || 'Registration failed.');

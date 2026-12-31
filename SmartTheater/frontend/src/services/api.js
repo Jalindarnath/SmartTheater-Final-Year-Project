@@ -243,6 +243,7 @@ export const api = {
     }),
 
   // Movies & Semantic Search
+  getCities: () => request('/movies/cities'),
   getMovies: (params = {}) => {
     const query = toQueryString(params);
     return request(`/movies${query ? `?${query}` : ''}`);

@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useCity } from '../contexts/CityContext';
 import { ROLES } from '../utils/formatters';
 
 export default function LoginPage() {
   const { login, DEV_PERSONAS, switchPersona } = useAuth();
+  const { promptCitySelection } = useCity();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -20,6 +22,9 @@ export default function LoginPage() {
     : null;
 
   const redirectAfterAuth = (loggedInUser) => {
+    if (loggedInUser?.role === ROLES.CUSTOMER) {
+      promptCitySelection();
+    }
     if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
       navigate(fromPath, { replace: true });
       return;

@@ -10,12 +10,29 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.db.session import get_db
 from app.models.movie import Movie, MovieEmbedding
-from app.models.theater import Screen, Show, ShowSeat, ShowSeatStatus
+from app.models.theater import Screen, Show, ShowSeat, ShowSeatStatus, Theater
 from app.schemas import MovieResponse, SemanticMovieResponse, ShowResponse
 from app.services import embedding_service
 from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/movies", tags=["Movies & Shows"])
+
+
+@router.get("/cities", response_model=List[str])
+def list_cities(db: Session = Depends(get_db)):
+    """List all cities that have active theaters."""
+    rows = (
+        db.query(Theater.city)
+        .filter(Theater.is_active == True)
+        .distinct()
+        .order_by(Theater.city)
+        .all()
+    )
+    cities = [r[0] for r in rows if r[0]]
+    if "Nashik" in cities:
+        cities.remove("Nashik")
+        cities.insert(0, "Nashik")
+    return cities
 
 
 @router.get("", response_model=List[MovieResponse])
@@ -25,6 +42,7 @@ def list_movies(
     genre: Optional[str] = Query(None),
     language: Optional[str] = Query(None),
     screen: Optional[str] = Query(None, description="Filter by screen format or screen number"),
+    city: Optional[str] = Query(None, description="Filter movies with upcoming shows in this city"),
     q: Optional[str] = Query(None, description="Search query across title, description, genre"),
     search: Optional[str] = Query(None, description="Legacy alias for q"),
     page: int = Query(1, ge=1),
@@ -45,12 +63,20 @@ def list_movies(
     if language:
         query = query.filter(Movie.language.ilike(f"%{language}%"))
 
-    if show_date is not None or screen is not None:
+    if show_date is not None or screen is not None or (city and city.strip()):
         now = datetime.now(timezone.utc)
-        show_q = db.query(Show.movie_id).join(Screen, Screen.id == Show.screen_id).filter(
-            Show.is_active == True,
-            Show.show_datetime > now,
+        show_q = (
+            db.query(Show.movie_id)
+            .join(Screen, Screen.id == Show.screen_id)
+            .join(Theater, Theater.id == Screen.theater_id)
+            .filter(
+                Show.is_active == True,
+                Theater.is_active == True,
+                Show.show_datetime > now,
+            )
         )
+        if city and city.strip():
+            show_q = show_q.filter(func.lower(Theater.city) == city.strip().lower())
         if show_date is not None:
             ist = ZoneInfo("Asia/Kolkata")
             day_start_utc = datetime(show_date.year, show_date.month, show_date.day, tzinfo=ist).astimezone(timezone.utc)
@@ -152,6 +178,7 @@ def get_shows_for_movie(
     show_date_alias: Optional[date] = Query(
         None, alias="show_date", deprecated=True, description="Deprecated alias for date"
     ),
+    city: Optional[str] = Query(None, description="Filter shows by theater city"),
     db: Session = Depends(get_db),
 ):
     """List upcoming shows for a movie with pricing, screen details, and available seat count."""
@@ -162,9 +189,18 @@ def get_shows_for_movie(
     now = datetime.now(timezone.utc)
     q = (
         db.query(Show)
+        .join(Screen, Screen.id == Show.screen_id)
+        .join(Theater, Theater.id == Screen.theater_id)
         .options(joinedload(Show.screen).joinedload(Screen.theater))
-        .filter(Show.movie_id == movie_id, Show.is_active == True, Show.show_datetime > now)
+        .filter(
+            Show.movie_id == movie_id,
+            Show.is_active == True,
+            Theater.is_active == True,
+            Show.show_datetime > now,
+        )
     )
+    if city and city.strip():
+        q = q.filter(func.lower(Theater.city) == city.strip().lower())
     effective_date = date_filter or show_date_alias
     if effective_date:
         ist = ZoneInfo("Asia/Kolkata")

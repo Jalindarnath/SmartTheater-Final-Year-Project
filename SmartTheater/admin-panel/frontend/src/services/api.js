@@ -205,6 +205,8 @@ export const adminApi = {
   createShow: (payload) => request('/admin/shows', { method: 'POST', body: JSON.stringify(payload) }),
   updateShow: (showId, payload) =>
     request(`/admin/shows/${showId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  bulkUpdateShowPricing: (payload) =>
+    request('/admin/shows/bulk-pricing', { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteShow: (showId) => request(`/admin/shows/${showId}`, { method: 'DELETE' }),
   getShowSeats: (showId) => request(`/shows/${showId}/seats`),
   blockShowSeat: (showId, seatId) =>

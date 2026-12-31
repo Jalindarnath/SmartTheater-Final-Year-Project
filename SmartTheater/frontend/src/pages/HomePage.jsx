@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
+import { useCity } from '../contexts/CityContext';
 import { formatDuration, getNextDaysIST } from '../utils/formatters';
 import {
   Search,
@@ -21,6 +22,7 @@ const LANGUAGE_FILTERS = ['', 'English', 'Hindi', 'Japanese', 'Tamil', 'Telugu',
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const { currentCity, activeTheaterCities, openCityModal, setCity } = useCity();
   const searchInputRef = useRef(null);
   const gridRef = useRef(null);
 
@@ -82,6 +84,7 @@ export default function HomePage() {
         genre: selectedGenre !== 'All movies' ? selectedGenre : undefined,
         language: selectedLanguage || undefined,
         date: selectedDate || undefined,
+        city: currentCity || undefined,
         page_size: 50,
       };
       const data = await api.getMovies(params);
@@ -96,7 +99,7 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
-  }, [appliedQuery, selectedGenre, selectedLanguage, selectedDate, semanticMode]);
+  }, [appliedQuery, selectedGenre, selectedLanguage, selectedDate, semanticMode, currentCity]);
 
   useEffect(() => {
     fetchMoviesList();
@@ -632,13 +635,38 @@ export default function HomePage() {
         {!loading && !errorMessage && movies.length === 0 && (
           <div className="card" style={{ padding: '48px 24px', textAlign: 'center' }}>
             <Film size={40} color="var(--text-dim)" style={{ margin: '0 auto 12px' }} />
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '6px' }}>No movies match your filters</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '18px' }}>
-              Try clearing your search keyword, genre, language, or show date filter.
-            </p>
-            <button type="button" className="btn-navy" onClick={resetAllFilters}>
-              Show all movies
-            </button>
+            {activeTheaterCities.size > 0 && !activeTheaterCities.has(currentCity) ? (
+              <>
+                <h3 style={{ fontSize: '1.2rem', marginBottom: '6px' }}>
+                  No active theaters in {currentCity} yet
+                </h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '18px' }}>
+                  Pick another city with live showtimes or detect your nearest theater city.
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                  {['Nashik', 'Mumbai', 'Pune', 'Delhi NCR', 'Bengaluru', 'Hyderabad']
+                    .filter((c) => activeTheaterCities.has(c))
+                    .map((c) => (
+                      <button key={c} type="button" className="btn-outline" onClick={() => setCity(c)} style={{ padding: '6px 14px', fontSize: '0.84rem' }}>
+                        {c}
+                      </button>
+                    ))}
+                </div>
+                <button type="button" className="btn-navy" onClick={openCityModal}>
+                  Change city
+                </button>
+              </>
+            ) : (
+              <>
+                <h3 style={{ fontSize: '1.2rem', marginBottom: '6px' }}>No movies match your filters</h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '18px' }}>
+                  Try clearing your search keyword, genre, language, or show date filter.
+                </p>
+                <button type="button" className="btn-navy" onClick={resetAllFilters}>
+                  Show all movies
+                </button>
+              </>
+            )}
           </div>
         )}
 

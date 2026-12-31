@@ -521,6 +521,8 @@ def list_admin_shows(
     response: Response,
     movie_id: Optional[str] = Query(None),
     screen_id: Optional[str] = Query(None),
+    city: Optional[str] = Query(None),
+    theater_id: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -529,6 +531,8 @@ def list_admin_shows(
 ):
     q = (
         db.query(Show)
+        .join(Screen, Screen.id == Show.screen_id)
+        .join(Theater, Theater.id == Screen.theater_id)
         .options(
             joinedload(Show.movie),
             joinedload(Show.screen).joinedload(Screen.theater),
@@ -539,6 +543,11 @@ def list_admin_shows(
         q = q.filter(Show.movie_id == movie_id)
     if screen_id:
         q = q.filter(Show.screen_id == screen_id)
+    if theater_id:
+        q = q.filter(Theater.id == theater_id)
+    if city and city.strip():
+        from sqlalchemy import func
+        q = q.filter(func.lower(Theater.city) == city.strip().lower())
     if is_active is not None:
         q = q.filter(Show.is_active == is_active)
     shows = paginate_query(q, page=page, page_size=page_size, response=response)
@@ -620,6 +629,90 @@ def create_show(
         .first()
     )
     return _serialize_admin_show(loaded, available_seats=len(screen_seats))
+
+
+@router.patch("/shows/bulk-pricing")
+def bulk_update_show_pricing(
+    payload: dict,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Administrator: apply ticket pricing to all active shows in a city (and optional theater)."""
+    from sqlalchemy import func
+    city = (payload.get("city") or "").strip()
+    theater_id = (payload.get("theater_id") or "").strip() or None
+    if not city and not theater_id:
+        raise HTTPException(status_code=422, detail="Provide city or theater_id for bulk pricing update.")
+
+    allowed_fields = ("standard_price", "premium_price", "convenience_fee", "gst_rate", "cancellation_cutoff_hours")
+    updates: dict = {}
+    for field in allowed_fields:
+        if field in payload and payload[field] is not None and payload[field] != "":
+            try:
+                val = int(payload[field]) if field == "cancellation_cutoff_hours" else float(payload[field])
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid numeric value for '{field}'.") from exc
+            if field in ("standard_price", "premium_price") and val <= 0:
+                raise HTTPException(status_code=422, detail=f"{field} must be > 0.")
+            if field == "gst_rate" and not (0 <= val <= 1):
+                raise HTTPException(status_code=422, detail="gst_rate must be between 0 and 1.")
+            if field in ("convenience_fee", "cancellation_cutoff_hours") and val < 0:
+                raise HTTPException(status_code=422, detail=f"{field} must be >= 0.")
+            updates[field] = val
+
+    if not updates:
+        raise HTTPException(status_code=422, detail="Provide at least one pricing field to update.")
+
+    q = (
+        db.query(Show)
+        .join(Screen, Screen.id == Show.screen_id)
+        .join(Theater, Theater.id == Screen.theater_id)
+        .filter(Show.is_active == True)
+    )
+    if city:
+        q = q.filter(func.lower(Theater.city) == city.lower())
+    if theater_id:
+        q = q.filter(Theater.id == theater_id)
+
+    matching_shows = q.all()
+    if not matching_shows:
+        raise HTTPException(status_code=404, detail="No active shows found matching the selected city/theater.")
+
+    show_ids = []
+    for sh in matching_shows:
+        for k, v in updates.items():
+            setattr(sh, k, v)
+        show_ids.append(sh.id)
+
+    # Sync unbooked ShowSeat prices for updated shows
+    if "standard_price" in updates or "premium_price" in updates:
+        unbooked_seats = (
+            db.query(ShowSeat)
+            .options(joinedload(ShowSeat.seat))
+            .filter(
+                ShowSeat.show_id.in_(show_ids),
+                ShowSeat.status == ShowSeatStatus.available,
+            )
+            .all()
+        )
+        for ss in unbooked_seats:
+            if ss.seat and ss.seat.seat_type in (SeatType.premium, SeatType.recliner):
+                if "premium_price" in updates:
+                    ss.price = updates["premium_price"]
+            elif "standard_price" in updates:
+                ss.price = updates["standard_price"]
+
+    record_activity(
+        db,
+        actor=current_admin,
+        action="show.bulk_pricing_updated",
+        entity_type="show",
+        entity_id=theater_id or city,
+        summary=f"Bulk-updated pricing for {len(show_ids)} active shows in {city or theater_id}",
+        details={"city": city or None, "theater_id": theater_id, "shows_updated": len(show_ids), **updates},
+    )
+    db.commit()
+    return {"shows_updated": len(show_ids), "city": city or None, "theater_id": theater_id, "updates": updates}
 
 
 @router.patch("/shows/{show_id}", response_model=ShowResponse)

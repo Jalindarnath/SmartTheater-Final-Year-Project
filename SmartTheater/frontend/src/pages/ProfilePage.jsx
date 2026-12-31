@@ -12,14 +12,17 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useCity } from '../contexts/CityContext';
 import { formatISTDateTime } from '../utils/formatters';
 
-const CITIES = ['Nashik', 'Pune', 'Mumbai', 'Chhatrapati Sambhajinagar', 'Nagpur'];
+const DEFAULT_CITIES = ['Nashik', 'Pune', 'Mumbai', 'Nagpur', 'Chhatrapati Sambhajinagar', 'Delhi NCR', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata'];
 const LANGUAGES = ['English', 'Hindi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
 const GENRE_OPTIONS = ['Sci-Fi', 'Action', 'Thriller', 'Drama', 'Romance', 'Adventure', 'Mystery', 'Comedy'];
 
 export default function ProfilePage() {
   const { user, refreshUser, updateToken, clearSession } = useAuth();
+  const { cities: cityOptions, setCity } = useCity();
+  const CITIES = cityOptions?.length ? cityOptions : DEFAULT_CITIES;
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.full_name || '');
@@ -125,6 +128,9 @@ export default function ProfilePage() {
     try {
       const saved = await api.updateMyPreferences(prefs);
       setPrefs(saved);
+      if (saved?.preferred_city) {
+        setCity(saved.preferred_city);
+      }
       showNotice('Cinema and notification preferences saved.');
     } catch (err) {
       showErr(err.message || 'Could not save preferences.');

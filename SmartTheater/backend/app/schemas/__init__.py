@@ -201,6 +201,7 @@ class TheaterResponse(BaseModel):
     id: str
     name: str
     location: str
+    city: str = "Nashik"
     distance_km: Optional[float]
 
     model_config = {"from_attributes": True}
@@ -220,12 +221,14 @@ class ScreenResponse(BaseModel):
 class TheaterCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=200)
     location: str = Field(..., min_length=2, max_length=200)
+    city: str = Field("Nashik", min_length=2, max_length=100)
     distance_km: Optional[float] = Field(None, ge=0.0)
 
 
 class TheaterUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=200)
     location: Optional[str] = Field(None, min_length=2, max_length=200)
+    city: Optional[str] = Field(None, min_length=2, max_length=100)
     distance_km: Optional[float] = Field(None, ge=0.0)
     is_active: Optional[bool] = None
 
