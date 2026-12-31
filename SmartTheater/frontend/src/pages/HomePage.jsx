@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { useCity } from '../contexts/CityContext';
+import DiscoveredCinemasSection from '../components/DiscoveredCinemasSection';
 import { formatDuration, getNextDaysIST } from '../utils/formatters';
 import {
   Search,
@@ -767,6 +768,11 @@ export default function HomePage() {
             ))}
           </div>
         )}
+
+        <DiscoveredCinemasSection
+          city={currentCity}
+          autoLoad={activeTheaterCities.size > 0 && !activeTheaterCities.has(currentCity)}
+        />
       </div>
 
       {/* ── FEATURED HIGHLIGHTS FROM LIVE CATALOG ── */}

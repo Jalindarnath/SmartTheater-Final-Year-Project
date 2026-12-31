@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, RefreshCw, AlertCircle, CheckCircle2, Accessibility } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, AlertCircle, CheckCircle2, Accessibility, Globe } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { SEAT_TYPES } from '../utils/formatters';
 import Modal from '../components/Modal';
+import DiscoverTheatersModal from '../components/DiscoverTheatersModal';
 
 export default function ScreenSeatManagementPage() {
   const [theaters, setTheaters] = useState([]);
@@ -16,6 +17,7 @@ export default function ScreenSeatManagementPage() {
 
   // Create Theater Modal
   const [theaterOpen, setTheaterOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
   const [theaterForm, setTheaterForm] = useState({ name: '', location: '', city: 'Nashik', distance_km: '' });
 
   // Create Screen Modal
@@ -182,6 +184,10 @@ export default function ScreenSeatManagementPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setDiscoverOpen(true)} className="btn-navy">
+            <Globe size={15} />
+            <span>Discover & Import</span>
+          </button>
           <button type="button" onClick={() => setTheaterOpen(true)} className="btn-outline">
             <Plus size={15} />
             <span>Add Theater</span>
@@ -363,6 +369,19 @@ export default function ScreenSeatManagementPage() {
           )}
         </div>
       </div>
+
+      <DiscoverTheatersModal
+        open={discoverOpen}
+        onClose={() => setDiscoverOpen(false)}
+        onImported={async (res) => {
+          setStatusMsg(
+            `Imported ${res.imported_count} cinema${res.imported_count === 1 ? '' : 's'} in ${res.city}${
+              res.skipped_count ? ` (${res.skipped_count} already existed)` : ''
+            }.`,
+          );
+          await loadBase();
+        }}
+      />
 
       <Modal open={theaterOpen} title="Add Theater Venue" onClose={() => setTheaterOpen(false)}>
         <form onSubmit={handleCreateTheater} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

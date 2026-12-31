@@ -183,6 +183,12 @@ export const adminApi = {
 
   // 4. Theater, Screen & Seat Management
   getTheaters: () => request('/admin/theaters'),
+  discoverTheaters: (city, refresh = false) => {
+    const q = toQueryString({ city, refresh: refresh ? 'true' : undefined });
+    return request(`/theaters/discover?${q}`);
+  },
+  importTheaters: (payload) =>
+    request('/admin/theaters/import', { method: 'POST', body: JSON.stringify(payload) }),
   createTheater: (payload) => request('/admin/theaters', { method: 'POST', body: JSON.stringify(payload) }),
   updateTheater: (theaterId, payload) =>
     request(`/admin/theaters/${theaterId}`, { method: 'PATCH', body: JSON.stringify(payload) }),

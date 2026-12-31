@@ -244,6 +244,10 @@ export const api = {
 
   // Movies & Semantic Search
   getCities: () => request('/movies/cities'),
+  discoverTheaters: (city, refresh = false) => {
+    const query = toQueryString({ city, refresh: refresh ? 'true' : undefined });
+    return request(`/theaters/discover?${query}`);
+  },
   getMovies: (params = {}) => {
     const query = toQueryString(params);
     return request(`/movies${query ? `?${query}` : ''}`);

@@ -22,6 +22,7 @@ from app.api.routes import (
     payments,
     refunds,
     shows,
+    theaters,
 )
 from app.core.config import settings, validate_production_settings
 from app.db.base import Base  # noqa – imports all models so metadata is populated
@@ -137,6 +138,8 @@ app.include_router(admin_staff.router, prefix="/api")
 app.include_router(admin_staff.customers_router, prefix="/api")
 app.include_router(admin_operations.router, prefix="/api")
 app.include_router(movies.router, prefix="/api")
+app.include_router(theaters.router, prefix="/api")
+app.include_router(theaters.admin_router, prefix="/api")
 app.include_router(shows.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")
 app.include_router(bookings.staff_admin_router, prefix="/api")
