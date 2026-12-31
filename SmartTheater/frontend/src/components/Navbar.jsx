@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useCity } from '../contexts/CityContext';
 import NavbarMovieSearch from './NavbarMovieSearch';
@@ -22,7 +22,6 @@ import {
 export default function Navbar() {
   const { user, loading, logout, switchPersona, DEV_PERSONAS } = useAuth();
   const { currentCity, openCityModal } = useCity();
-  const location = useLocation();
   const navigate = useNavigate();
 
   const userMenuRef = useRef(null);
@@ -45,11 +44,6 @@ export default function Navbar() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [userMenuOpen]);
-
-  const isActive = (path) => {
-    if (path === '/') return location.pathname === '/' || location.pathname === '/movies';
-    return location.pathname.startsWith(path);
-  };
 
   const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
   const isAdmin = user?.role === ROLES.ADMINISTRATOR;
@@ -114,132 +108,6 @@ export default function Navbar() {
           </Link>
 
           <NavbarMovieSearch />
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexShrink: 0 }}>
-            <Link
-              to="/movies"
-              style={{
-                fontSize: '0.94rem',
-                fontWeight: isActive('/') ? 600 : 500,
-                color: isActive('/') ? 'var(--text-main)' : 'var(--text-muted)',
-                position: 'relative',
-                padding: '6px 0',
-              }}
-            >
-              Movies
-              {isActive('/') && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    height: '2px',
-                    background: 'var(--teal-primary)',
-                    borderRadius: '2px',
-                  }}
-                />
-              )}
-            </Link>
-
-            {user && (
-              <Link
-                to="/my-bookings"
-                style={{
-                  fontSize: '0.94rem',
-                  fontWeight: isActive('/my-bookings') ? 600 : 500,
-                  color: isActive('/my-bookings') ? 'var(--text-main)' : 'var(--text-muted)',
-                  position: 'relative',
-                  padding: '6px 0',
-                }}
-              >
-                My Bookings
-                {isActive('/my-bookings') && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: '2px',
-                      background: 'var(--teal-primary)',
-                      borderRadius: '2px',
-                    }}
-                  />
-                )}
-              </Link>
-            )}
-
-            <Link
-              to="/support"
-              style={{
-                fontSize: '0.94rem',
-                fontWeight: isActive('/support') ? 600 : 500,
-                color: isActive('/support') ? 'var(--text-main)' : 'var(--text-muted)',
-                position: 'relative',
-                padding: '6px 0',
-              }}
-            >
-              Support
-              {isActive('/support') && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    height: '2px',
-                    background: 'var(--teal-primary)',
-                    borderRadius: '2px',
-                  }}
-                />
-              )}
-            </Link>
-
-            {isStaff && (
-              <Link
-                to="/support/dashboard"
-                style={{
-                  fontSize: '0.94rem',
-                  fontWeight: isActive('/support/dashboard') || isActive('/staff') ? 600 : 500,
-                  color: isActive('/support/dashboard') || isActive('/staff') ? 'var(--text-main)' : 'var(--text-muted)',
-                  position: 'relative',
-                  padding: '6px 0',
-                }}
-              >
-                Support Dashboard
-                {(isActive('/support/dashboard') || isActive('/staff')) && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: '2px',
-                      background: 'var(--teal-primary)',
-                      borderRadius: '2px',
-                    }}
-                  />
-                )}
-              </Link>
-            )}
-
-            {isAdmin && (
-              <a
-                href={import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  fontSize: '0.94rem',
-                  fontWeight: 500,
-                  color: 'var(--text-muted)',
-                  padding: '6px 0',
-                }}
-              >
-                Admin Panel
-              </a>
-            )}
-          </div>
         </div>
 
         {/* Right Section: Location + User Profile or Auth CTAs */}

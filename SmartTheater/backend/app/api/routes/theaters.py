@@ -57,18 +57,86 @@ def discover_city_theaters(
     city: str = Query(..., min_length=2, max_length=100, description="Indian city name"),
     radius_km: Optional[int] = Query(None, ge=2, le=60),
     refresh: bool = Query(False, description="Bypass cache and query Overpass API fresh"),
+    db: Session = Depends(get_db),
 ):
     """
-    Free real-world cinema discovery via OpenStreetMap (Nominatim + Overpass API).
-    Returns venue details (name, address, distance, phone, website, screens, accessibility).
-    Does NOT include live showtimes or ticket pricing.
+    Return all cinemas for a city by combining SmartTheater's active PostgreSQL venues
+    (bookable online) with real-world cinemas discovered via OpenStreetMap Overpass API.
     """
+    clean_city = city.strip()
+    if len(clean_city) < 2:
+        raise HTTPException(status_code=422, detail="City name must be at least 2 characters.")
+
+    # 1. Always load SmartTheater's own active theaters for this city first
+    db_rows = (
+        db.query(Theater)
+        .filter(Theater.is_active == True, func.lower(Theater.city) == clean_city.lower())
+        .order_by(Theater.distance_km.asc().nullslast(), Theater.name.asc())
+        .all()
+    )
+    merged: list[dict] = []
+    seen_names: set[str] = set()
+    for t in db_rows:
+        norm = " ".join(t.name.lower().split())
+        if norm in seen_names:
+            continue
+        seen_names.add(norm)
+        merged.append({
+            "osm_id": f"db/{t.id}",
+            "id": t.id,
+            "name": t.name,
+            "location": t.location,
+            "city": t.city,
+            "latitude": None,
+            "longitude": None,
+            "distance_km": t.distance_km,
+            "operator": None,
+            "screens": None,
+            "phone": None,
+            "website": None,
+            "wheelchair": None,
+            "opening_hours": None,
+            "bookable": True,
+            "source": "SmartTheater",
+        })
+
+    # 2. Merge additional real cinemas from OpenStreetMap Overpass API (+ curated fallback)
+    osm_error: Optional[str] = None
+    osm_res = None
     try:
-        return discover_theaters_in_city(city, radius_km=radius_km, force_refresh=refresh)
+        osm_res = discover_theaters_in_city(clean_city, radius_km=radius_km, force_refresh=refresh)
+        for item in osm_res.get("theaters", []):
+            norm = " ".join((item.get("name") or "").lower().split())
+            if not norm or norm in seen_names:
+                continue
+            seen_names.add(norm)
+            merged.append({
+                **item,
+                "bookable": False,
+                "source": item.get("source") or "OpenStreetMap",
+            })
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except TheaterDiscoveryError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        osm_error = str(exc)
+        if not merged:
+            raise HTTPException(status_code=503, detail=osm_error) from exc
+
+    db_count = sum(1 for t in merged if t.get("bookable"))
+    external_count = len(merged) - db_count
+    return {
+        "city": clean_city,
+        "resolved_place": osm_res.get("resolved_place") if osm_res else clean_city,
+        "source": "SmartTheater + OpenStreetMap",
+        "radius_km": osm_res.get("radius_km", radius_km or 25) if osm_res else (radius_km or 25),
+        "count": len(merged),
+        "bookable_count": db_count,
+        "external_count": external_count,
+        "cached": bool(osm_res.get("cached")) if osm_res else False,
+        "osm_error": osm_error,
+        "center": osm_res.get("center") if osm_res else None,
+        "theaters": merged,
+    }
 
 
 @admin_router.post("/import")

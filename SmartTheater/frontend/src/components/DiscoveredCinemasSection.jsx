@@ -54,7 +54,7 @@ export default function DiscoveredCinemasSection({ city, autoLoad = false }) {
             <span>All Cinemas in {city}</span>
           </h3>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-            Real theater directory powered by OpenStreetMap (venue details only; showtimes managed locally).
+            SmartTheater bookable theaters plus real cinemas from OpenStreetMap &amp; local directory.
           </p>
         </div>
 
@@ -106,8 +106,9 @@ export default function DiscoveredCinemasSection({ city, autoLoad = false }) {
           {!loading && !errorMsg && data && (
             <>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '12px' }}>
-                Found <strong>{data.count}</strong> cinema{data.count === 1 ? '' : 's'} within {data.radius_km} km of {city}
-                {data.cached ? ' (cached)' : ''}
+                Showing <strong>{data.count}</strong> cinema{data.count === 1 ? '' : 's'} in {city}
+                {data.bookable_count > 0 ? ` (${data.bookable_count} bookable on SmartTheater)` : ''}
+                {data.cached ? ' · cached' : ''}
               </div>
 
               {data.theaters.length === 0 ? (
@@ -141,6 +142,17 @@ export default function DiscoveredCinemasSection({ city, autoLoad = false }) {
                           {th.distance_km != null && (
                             <span className="badge-pill badge-teal" style={{ fontSize: '0.7rem', flexShrink: 0 }}>
                               {th.distance_km} km
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          {th.bookable ? (
+                            <span className="badge-pill badge-success" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                              Bookable on SmartTheater
+                            </span>
+                          ) : (
+                            <span className="badge-pill" style={{ fontSize: '0.68rem', padding: '2px 8px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', color: 'var(--text-dim)' }}>
+                              {th.source || 'OpenStreetMap'}
                             </span>
                           )}
                         </div>

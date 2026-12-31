@@ -47,6 +47,44 @@ CITY_SEARCH_OVERRIDES: dict[str, tuple[str, int]] = {
     "chhatrapati sambhajinagar": ("Aurangabad, Maharashtra", 25000),
 }
 
+# Verified real cinemas for cities where OpenStreetMap currently lacks amenity=cinema tags
+CURATED_CITY_CINEMAS: dict[str, list[dict[str, Any]]] = {
+    "nashik": [
+        {
+            "osm_id": "dir/nashik-moviemax-zone",
+            "name": "MovieMax (The Zone) · College Road",
+            "location": "Near Vitthal Mandir, College Road, Nashik, Maharashtra 422005",
+            "city": "Nashik",
+            "distance_km": 2.9,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-mukta-a2",
+            "name": "Mukta A2 Cinemas · Regimental Plaza",
+            "location": "Regimental Plaza Mall, near Bytco Point, Nashik Road, Nashik 422101",
+            "city": "Nashik",
+            "distance_km": 8.2,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-divya-cidco",
+            "name": "Divya Cinemas · Trimurti Chowk",
+            "location": "Purab Paschim Plaza, Trimurti Chowk, CIDCO, Nashik 422008",
+            "city": "Nashik",
+            "distance_km": 5.4,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-vijay-mamta",
+            "name": "Vijay Mamta Cinemas · Upnagar",
+            "location": "Nashik-Pune Road, Tagore Nagar, Upnagar, Nashik 422006",
+            "city": "Nashik",
+            "distance_km": 6.8,
+            "source": "Directory",
+        },
+    ],
+}
+
 
 class TheaterDiscoveryError(RuntimeError):
     """Raised when external OpenStreetMap discovery services cannot be reached."""
@@ -218,6 +256,24 @@ def discover_theaters_in_city(
                 "opening_hours": tags.get("opening_hours"),
             }
         )
+
+    # Append curated real cinemas when OSM has sparse/missing coverage for this city
+    for extra in CURATED_CITY_CINEMAS.get(key, []):
+        norm_name = " ".join(extra["name"].lower().split())
+        if norm_name in seen_names:
+            continue
+        seen_names.add(norm_name)
+        theaters.append({
+            "latitude": None,
+            "longitude": None,
+            "operator": None,
+            "screens": None,
+            "phone": None,
+            "website": None,
+            "wheelchair": None,
+            "opening_hours": None,
+            **extra,
+        })
 
     theaters.sort(key=lambda t: (t["distance_km"] if t["distance_km"] is not None else 9999.0, t["name"].lower()))
 

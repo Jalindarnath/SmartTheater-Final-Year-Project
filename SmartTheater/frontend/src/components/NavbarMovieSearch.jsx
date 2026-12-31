@@ -74,9 +74,9 @@ export default function NavbarMovieSearch() {
       ref={wrapperRef}
       style={{
         position: 'relative',
-        flex: '1 1 200px',
-        minWidth: '160px',
-        maxWidth: '300px',
+        flex: '1 1 240px',
+        minWidth: '180px',
+        maxWidth: '440px',
       }}
     >
       <form
