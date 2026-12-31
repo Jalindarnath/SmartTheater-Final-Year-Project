@@ -9,10 +9,14 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  Sun,
+  Moon,
+  Laptop,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useCity } from '../contexts/CityContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { formatISTDateTime } from '../utils/formatters';
 
 const DEFAULT_CITIES = ['Nashik', 'Pune', 'Mumbai', 'Nagpur', 'Chhatrapati Sambhajinagar', 'Delhi NCR', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata'];
@@ -22,6 +26,7 @@ const GENRE_OPTIONS = ['Sci-Fi', 'Action', 'Thriller', 'Drama', 'Romance', 'Adve
 export default function ProfilePage() {
   const { user, refreshUser, updateToken, clearSession } = useAuth();
   const { cities: cityOptions, setCity } = useCity();
+  const { themePreference, resolvedTheme, setThemeMode } = useTheme();
   const CITIES = cityOptions?.length ? cityOptions : DEFAULT_CITIES;
   const navigate = useNavigate();
 
@@ -263,6 +268,52 @@ export default function ProfilePage() {
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '24px' }}>
+        {/* 0. Appearance / Theme Settings */}
+        <section className="card" style={{ padding: '24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <Laptop size={20} color="var(--teal-primary)" />
+            <h2 style={{ fontSize: '1.2rem' }}>Appearance</h2>
+          </div>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+            Defaults to your device&apos;s system theme automatically. Current:{' '}
+            <strong>
+              {themePreference === 'system' ? `System Auto (${resolvedTheme})` : `${themePreference} mode`}
+            </strong>
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+            {[
+              { id: 'system', label: 'System (Auto)', Icon: Laptop },
+              { id: 'light', label: 'Light Mode', Icon: Sun },
+              { id: 'dark', label: 'Dark Mode', Icon: Moon },
+            ].map(({ id, label, Icon }) => {
+              const active = themePreference === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setThemeMode(id)}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '12px 8px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '0.82rem',
+                    fontWeight: active ? 700 : 500,
+                    border: active ? '1.5px solid var(--teal-primary)' : '1px solid var(--border-subtle)',
+                    background: active ? 'var(--teal-soft)' : 'var(--bg-secondary)',
+                    color: active ? 'var(--teal-primary)' : 'var(--text-main)',
+                  }}
+                >
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* 1. Profile Details */}
         <section className="card" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>

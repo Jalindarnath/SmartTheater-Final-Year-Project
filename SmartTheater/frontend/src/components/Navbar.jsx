@@ -1,16 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { useTheme } from '../contexts/ThemeContext';
 import { useCity } from '../contexts/CityContext';
 import NavbarMovieSearch from './NavbarMovieSearch';
+import NavbarMenuDrawer from './NavbarMenuDrawer';
 import { ROLES } from '../utils/formatters';
 import {
   MapPin,
   ChevronDown,
-  Sun,
-  Moon,
-  Laptop,
+  Menu,
   Headphones,
   Ticket,
   LayoutDashboard,
@@ -22,13 +20,12 @@ import {
 
 export default function Navbar() {
   const { user, loading, logout, switchPersona, DEV_PERSONAS } = useAuth();
-  const { themePreference, resolvedTheme, setThemeMode } = useTheme();
   const { currentCity, openCityModal } = useCity();
   const location = useLocation();
   const navigate = useNavigate();
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/' || location.pathname === '/movies';
@@ -75,8 +72,31 @@ export default function Navbar() {
           gap: '16px',
         }}
       >
-        {/* Left: Brand Logo, Search & Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flex: 1, minWidth: 0 }}>
+        {/* Left: Menu Button, Brand Logo, Search & Navigation */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: 0 }}>
+          <button
+            type="button"
+            aria-label="Open navigation menu"
+            onClick={() => {
+              setUserMenuOpen(false);
+              setMenuOpen(true);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '38px',
+              height: '38px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-secondary)',
+              color: 'var(--text-main)',
+              flexShrink: 0,
+            }}
+          >
+            <Menu size={20} />
+          </button>
+
           <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
               <circle cx="16" cy="16" r="14" stroke="#0d9488" strokeWidth="2.5" />
@@ -226,7 +246,7 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Right Section: Location + Theme Switcher + User Profile or Auth CTAs */}
+        {/* Right Section: Location + User Profile or Auth CTAs */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           {/* Location Modal Trigger */}
           <button
@@ -234,7 +254,6 @@ export default function Navbar() {
             aria-label={`Select city (current: ${currentCity})`}
             onClick={() => {
               setUserMenuOpen(false);
-              setThemeMenuOpen(false);
               openCityModal();
             }}
             style={{
@@ -254,126 +273,6 @@ export default function Navbar() {
             <span>{currentCity}</span>
             <ChevronDown size={14} color="var(--text-muted)" />
           </button>
-
-          {/* Theme Switcher */}
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => {
-                setThemeMenuOpen(!themeMenuOpen);
-                setUserMenuOpen(false);
-              }}
-              title={`Current Theme: ${themePreference === 'system' ? `System (${resolvedTheme})` : themePreference}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-full)',
-                background: 'var(--bg-secondary)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-main)',
-                fontSize: '0.82rem',
-                fontWeight: 500,
-              }}
-            >
-              {themePreference === 'system' ? (
-                <Laptop size={15} color="var(--teal-primary)" />
-              ) : resolvedTheme === 'dark' ? (
-                <Moon size={15} color="#38bdf8" />
-              ) : (
-                <Sun size={15} color="#f59e0b" />
-              )}
-              <span style={{ textTransform: 'capitalize' }}>
-                {themePreference === 'system' ? `Auto (${resolvedTheme})` : themePreference}
-              </span>
-              <ChevronDown size={13} color="var(--text-dim)" />
-            </button>
-
-            {themeMenuOpen && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '110%',
-                  right: 0,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-lg)',
-                  padding: '6px',
-                  minWidth: '160px',
-                  zIndex: 200,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setThemeMode('system');
-                    setThemeMenuOpen(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '0.86rem',
-                    borderRadius: 'var(--radius-sm)',
-                    background: themePreference === 'system' ? 'var(--teal-soft)' : 'transparent',
-                    color: themePreference === 'system' ? 'var(--teal-primary)' : 'var(--text-main)',
-                    fontWeight: themePreference === 'system' ? 600 : 400,
-                  }}
-                >
-                  <Laptop size={16} />
-                  <span>System (Auto)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setThemeMode('light');
-                    setThemeMenuOpen(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '0.86rem',
-                    borderRadius: 'var(--radius-sm)',
-                    background: themePreference === 'light' ? 'var(--teal-soft)' : 'transparent',
-                    color: themePreference === 'light' ? 'var(--teal-primary)' : 'var(--text-main)',
-                    fontWeight: themePreference === 'light' ? 600 : 400,
-                  }}
-                >
-                  <Sun size={16} color="#f59e0b" />
-                  <span>Light Mode</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setThemeMode('dark');
-                    setThemeMenuOpen(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '0.86rem',
-                    borderRadius: 'var(--radius-sm)',
-                    background: themePreference === 'dark' ? 'var(--teal-soft)' : 'transparent',
-                    color: themePreference === 'dark' ? 'var(--teal-primary)' : 'var(--text-main)',
-                    fontWeight: themePreference === 'dark' ? 600 : 400,
-                  }}
-                >
-                  <Moon size={16} color="#38bdf8" />
-                  <span>Dark Mode</span>
-                </button>
-              </div>
-            )}
-          </div>
 
           <div style={{ width: '1px', height: '24px', background: 'var(--border-subtle)' }} />
 
@@ -398,7 +297,6 @@ export default function Navbar() {
                 aria-label="Account menu"
                 onClick={() => {
                   setUserMenuOpen(!userMenuOpen);
-                  setThemeMenuOpen(false);
                 }}
                 style={{
                   display: 'flex',
@@ -631,6 +529,7 @@ export default function Navbar() {
           )}
         </div>
       </div>
+      <NavbarMenuDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />
     </nav>
   );
 }
