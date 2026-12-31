@@ -28,6 +28,8 @@ import AccessDeniedPage from './pages/AccessDeniedPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProfilePage from './pages/ProfilePage';
 import HoldExpiredPage from './pages/HoldExpiredPage';
+import TheaterStorefrontPage from './pages/TheaterStorefrontPage';
+import RegisterTheaterPage from './pages/RegisterTheaterPage';
 
 export default function App() {
   return (
@@ -45,6 +47,8 @@ export default function App() {
                   <Route path="/" element={<HomePage />} />
                   <Route path="/movies" element={<HomePage />} />
                   <Route path="/movie/:id" element={<MovieDetailsPage />} />
+                  <Route path="/theater/:slug" element={<TheaterStorefrontPage />} />
+                  <Route path="/register-theater" element={<RegisterTheaterPage />} />
                   <Route path="/booking/seats/:showId" element={<SeatSelectionPage />} />
                   <Route path="/booking/hold-expired" element={<HoldExpiredPage />} />
                   <Route path="/login" element={<LoginPage />} />

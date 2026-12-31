@@ -6,12 +6,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import require_admin
+from app.api.dependencies import (
+    assert_theater_access,
+    get_scoped_theater_id,
+    is_super_admin,
+    is_theater_scoped,
+    require_admin,
+)
 from app.core.security import hash_password
 from app.db.session import get_db
-from app.models.booking import Booking, BookingStatus
+from app.models.booking import Booking, BookingItem, BookingStatus
+from app.models.movie import Movie
 from app.models.support_ticket import SupportTicket
-from app.models.user import User, UserRole
+from app.models.theater import Show
+from app.models.user import SUPER_ADMIN_ROLES, User, UserRole
 from app.schemas import (
     AdminCustomerResponse,
     CustomerUpdateRequest,
@@ -48,12 +56,20 @@ def create_staff_user(
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     role_enum = _parse_srs_role(payload.role)
+    if is_theater_scoped(current_admin):
+        if role_enum in SUPER_ADMIN_ROLES or role_enum == UserRole.customer:
+            raise HTTPException(status_code=403, detail="Theater Admins can only create theater staff accounts.")
+        assigned_theater_id = get_scoped_theater_id(current_admin, payload.theater_id)
+    else:
+        assigned_theater_id = payload.theater_id
+
     user = User(
         full_name=payload.full_name,
         email=normalized_email,
         mobile=payload.mobile,
         hashed_password=hash_password(payload.password),
         role=role_enum,
+        theater_id=assigned_theater_id,
         is_active=True,
     )
     db.add(user)
@@ -77,14 +93,18 @@ def list_staff_users(
     response: Response,
     role: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
+    theater_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Administrator: list users (filterable by SRS role, active status, and search)."""
+    """Super Admin / Theater Admin: list users (strictly scoped to theater_id for Theater Admins)."""
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
     q = db.query(User)
+    if scoped_tid:
+        q = q.filter(User.theater_id == scoped_tid)
     if role:
         q = q.filter(User.role == _parse_srs_role(role))
     if is_active is not None:
@@ -112,6 +132,10 @@ def update_staff_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
+    if is_theater_scoped(current_admin):
+        assert_theater_access(current_admin, user.theater_id)
+        if user.role in SUPER_ADMIN_ROLES:
+            raise HTTPException(status_code=403, detail="Cannot modify a Super Admin account.")
 
     changes: dict[str, object] = {}
     if payload.full_name is not None:
@@ -127,8 +151,10 @@ def update_staff_user(
         changes["password_reset"] = True
     if payload.role is not None:
         new_role = _parse_srs_role(payload.role)
-        if user.id == current_admin.id and new_role != UserRole.admin:
-            raise HTTPException(status_code=400, detail="Administrator cannot demote their own account.")
+        if is_theater_scoped(current_admin) and new_role in SUPER_ADMIN_ROLES:
+            raise HTTPException(status_code=403, detail="Theater Admins cannot grant Super Admin roles.")
+        if user.id == current_admin.id and new_role != current_admin.role:
+            raise HTTPException(status_code=400, detail="Administrator cannot change their own role.")
         user.role = new_role
         changes["role"] = user.role.value
     if payload.is_active is not None:
@@ -151,30 +177,42 @@ def update_staff_user(
     return user
 
 
-def _build_customer_summary(user: User, db: Session) -> AdminCustomerResponse:
-    bookings_count = (
-        db.query(func.count(Booking.id))
-        .filter(Booking.user_id == user.id)
-        .scalar()
-        or 0
-    )
+def _build_customer_summary(user: User, db: Session, theater_id: Optional[str] = None) -> AdminCustomerResponse:
+    bk_q = db.query(Booking).filter(Booking.user_id == user.id)
+    tk_q = db.query(SupportTicket).filter(SupportTicket.customer_id == user.id)
+    if theater_id:
+        bk_q = bk_q.filter(Booking.theater_id == theater_id)
+        tk_q = tk_q.filter(SupportTicket.theater_id == theater_id)
+    bookings_count = bk_q.count()
     total_spent = (
-        db.query(func.sum(Booking.total_amount))
-        .filter(Booking.user_id == user.id, Booking.status == BookingStatus.confirmed)
+        bk_q.filter(Booking.status == BookingStatus.confirmed)
+        .with_entities(func.sum(Booking.total_amount))
         .scalar()
         or 0.0
     )
-    tickets_count = (
-        db.query(func.count(SupportTicket.id))
-        .filter(SupportTicket.customer_id == user.id)
-        .scalar()
-        or 0
+    tickets_count = tk_q.count()
+    last_booking_at = bk_q.with_entities(func.max(Booking.created_at)).scalar()
+
+    # Favorite genre insight from confirmed bookings
+    genre_rows = (
+        db.query(Movie.genre)
+        .join(Show, Show.movie_id == Movie.id)
+        .join(BookingItem, BookingItem.show_id == Show.id)
+        .join(Booking, Booking.id == BookingItem.booking_id)
+        .filter(Booking.user_id == user.id, Booking.status == BookingStatus.confirmed)
     )
-    last_booking_at = (
-        db.query(func.max(Booking.created_at))
-        .filter(Booking.user_id == user.id)
-        .scalar()
-    )
+    if theater_id:
+        genre_rows = genre_rows.filter(Booking.theater_id == theater_id)
+    genre_counts: dict[str, int] = {}
+    for (g_str,) in genre_rows.all():
+        if not g_str:
+            continue
+        for g in g_str.split(","):
+            key = g.strip()
+            if key:
+                genre_counts[key] = genre_counts.get(key, 0) + 1
+    favorite_genre = max(genre_counts, key=genre_counts.get) if genre_counts else None
+
     return AdminCustomerResponse(
         id=user.id,
         full_name=user.full_name,
@@ -187,6 +225,8 @@ def _build_customer_summary(user: User, db: Session) -> AdminCustomerResponse:
         total_spent=round(float(total_spent), 2),
         tickets_count=int(tickets_count),
         last_booking_at=last_booking_at,
+        is_repeat_customer=int(bookings_count) >= 2,
+        favorite_genre=favorite_genre,
     )
 
 
@@ -194,14 +234,30 @@ def _build_customer_summary(user: User, db: Session) -> AdminCustomerResponse:
 def list_customers(
     response: Response,
     is_active: Optional[bool] = Query(None),
+    theater_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Administrator: list customers with booking count, total spend, and ticket count."""
+    """Super Admin / Theater Admin: list customers (theater-scoped owners only see customers who booked with them)."""
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
     q = db.query(User).filter(User.role == UserRole.customer)
+    if scoped_tid:
+        customer_ids = [
+            row[0]
+            for row in db.query(Booking.user_id)
+            .filter(Booking.theater_id == scoped_tid)
+            .distinct()
+            .all()
+        ]
+        if not customer_ids:
+            response.headers["X-Total-Count"] = "0"
+            response.headers["X-Page"] = str(page)
+            response.headers["X-Page-Size"] = str(page_size)
+            return []
+        q = q.filter(User.id.in_(customer_ids))
     if is_active is not None:
         q = q.filter(User.is_active == is_active)
     if search and search.strip():
@@ -214,7 +270,7 @@ def list_customers(
             )
         )
     users = paginate_query(q.order_by(User.created_at.desc()), page=page, page_size=page_size, response=response)
-    return [_build_customer_summary(u, db) for u in users]
+    return [_build_customer_summary(u, db, theater_id=scoped_tid) for u in users]
 
 
 @customers_router.get("/{customer_id}")
@@ -223,25 +279,23 @@ def get_customer_detail(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Administrator: inspect customer profile, recent bookings, and support tickets."""
+    """Super Admin / Theater Admin: inspect customer profile, recent bookings, and support tickets (scoped)."""
+    scoped_tid = get_scoped_theater_id(current_admin)
     user = db.query(User).filter(User.id == customer_id, User.role == UserRole.customer).first()
     if not user:
         raise HTTPException(status_code=404, detail="Customer not found.")
-    summary = _build_customer_summary(user, db).model_dump()
-    recent_bookings = (
-        db.query(Booking)
-        .filter(Booking.user_id == user.id)
-        .order_by(Booking.created_at.desc())
-        .limit(20)
-        .all()
-    )
-    recent_tickets = (
-        db.query(SupportTicket)
-        .filter(SupportTicket.customer_id == user.id)
-        .order_by(SupportTicket.created_at.desc())
-        .limit(20)
-        .all()
-    )
+    if scoped_tid:
+        has_bk = db.query(Booking.id).filter(Booking.user_id == user.id, Booking.theater_id == scoped_tid).first()
+        if not has_bk:
+            raise HTTPException(status_code=403, detail="Access denied: customer has no bookings at your theater.")
+    summary = _build_customer_summary(user, db, theater_id=scoped_tid).model_dump()
+    rb_q = db.query(Booking).filter(Booking.user_id == user.id)
+    rt_q = db.query(SupportTicket).filter(SupportTicket.customer_id == user.id)
+    if scoped_tid:
+        rb_q = rb_q.filter(Booking.theater_id == scoped_tid)
+        rt_q = rt_q.filter(SupportTicket.theater_id == scoped_tid)
+    recent_bookings = rb_q.order_by(Booking.created_at.desc()).limit(20).all()
+    recent_tickets = rt_q.order_by(SupportTicket.created_at.desc()).limit(20).all()
     return {
         **summary,
         "recent_bookings": [
@@ -276,7 +330,12 @@ def update_customer(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Administrator: edit customer profile details or activate/deactivate customer account."""
+    """Super Admin: edit customer profile details or activate/deactivate customer account."""
+    if is_theater_scoped(current_admin):
+        raise HTTPException(
+            status_code=403,
+            detail="Only Super Admins can modify global customer accounts.",
+        )
     user = db.query(User).filter(User.id == customer_id, User.role == UserRole.customer).first()
     if not user:
         raise HTTPException(status_code=404, detail="Customer not found.")

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { ShieldCheck, Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ShieldCheck, Mail, Lock, Eye, EyeOff, AlertCircle, Building2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function AdminLoginPage() {
-  const { login, sessionMessage } = useAuth();
+  const { loginSuperAdmin, sessionMessage } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -20,8 +20,8 @@ export default function AdminLoginPage() {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
-      navigate(from === '/login' ? '/' : from, { replace: true });
+      await loginSuperAdmin(email.trim(), password);
+      navigate(from === '/login' || from === '/super-admin-login' || from === '/theater-login' ? '/' : from, { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Unable to sign in.');
     } finally {
@@ -39,15 +39,15 @@ export default function AdminLoginPage() {
             padding: '28px 30px',
           }}
         >
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(20,184,166,0.18)', color: '#5eead4', padding: '4px 10px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 700, marginBottom: '12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(59,130,246,0.2)', color: '#93c5fd', padding: '4px 10px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 700, marginBottom: '12px' }}>
             <ShieldCheck size={14} />
-            <span>SMARTTHEATER ADMIN PANEL</span>
+            <span>SMARTTHEATER SUPER ADMIN</span>
           </div>
           <h1 style={{ fontSize: '1.65rem', fontWeight: 800, color: '#ffffff', marginBottom: '6px' }}>
-            Administrator Sign In
+            Super Admin Sign In
           </h1>
           <p style={{ fontSize: '0.88rem', color: '#cbd5e1', margin: 0 }}>
-            Centralized FastAPI RBAC authentication. Only Administrator accounts can access control center modules.
+            Platform-wide control to approve registered theaters, monitor operations, and audit SmartTheater.
           </p>
         </div>
 
@@ -119,7 +119,7 @@ export default function AdminLoginPage() {
           </div>
 
           <button type="submit" disabled={submitting} className="btn-navy" style={{ padding: '11px', marginTop: '4px' }}>
-            {submitting ? 'Signing in…' : 'Sign in to Admin Panel'}
+            {submitting ? 'Signing in…' : 'Sign in as Super Admin'}
           </button>
 
           {import.meta.env.DEV && (
@@ -134,10 +134,16 @@ export default function AdminLoginPage() {
                   setPassword('Admin@1234');
                 }}
               >
-                Fill Seeded Admin
+                Fill Super Admin
               </button>
             </div>
           )}
+
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px', textAlign: 'center', fontSize: '0.8rem' }}>
+            <Link to="/theater-login" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--teal-primary)', fontWeight: 600 }}>
+              <Building2 size={14} /> Theater Owner? Go to Theater Login →
+            </Link>
+          </div>
         </form>
       </div>
     </div>

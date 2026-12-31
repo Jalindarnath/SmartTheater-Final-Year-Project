@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   MapPin,
   ExternalLink,
@@ -179,8 +180,13 @@ export default function DiscoveredCinemasSection({ city, autoLoad = false }) {
                             </span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', gap: '12px', marginTop: 'auto', paddingTop: '6px', fontSize: '0.78rem', fontWeight: 600 }}>
-                          <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--teal-primary)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <div style={{ display: 'flex', gap: '12px', marginTop: 'auto', paddingTop: '6px', fontSize: '0.78rem', fontWeight: 600, flexWrap: 'wrap' }}>
+                          {th.bookable && th.slug && (
+                            <Link to={`/theater/${th.slug}`} style={{ color: 'var(--teal-primary)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <span>Book direct →</span>
+                            </Link>
+                          )}
+                          <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ color: th.bookable && th.slug ? 'var(--text-muted)' : 'var(--teal-primary)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <span>Google Maps</span>
                             <ExternalLink size={12} />
                           </a>

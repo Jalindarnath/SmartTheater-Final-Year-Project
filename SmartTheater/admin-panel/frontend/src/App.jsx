@@ -5,6 +5,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminLayout from './components/AdminLayout';
 import AdminLoginPage from './pages/AdminLoginPage';
+import TheaterLoginPage from './pages/TheaterLoginPage';
 import DashboardAnalyticsPage from './pages/DashboardAnalyticsPage';
 import StaffManagementPage from './pages/StaffManagementPage';
 import MovieManagementPage from './pages/MovieManagementPage';
@@ -17,6 +18,12 @@ import DiscountsCouponsPage from './pages/DiscountsCouponsPage';
 import CustomerManagementPage from './pages/CustomerManagementPage';
 import SupportTicketsAdminPage from './pages/SupportTicketsAdminPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
+import TheaterProfilePage from './pages/TheaterProfilePage';
+import CounterBookingPage from './pages/CounterBookingPage';
+import QRValidatorPage from './pages/QRValidatorPage';
+import TheaterOpsPage from './pages/TheaterOpsPage';
+import PlatformGovernancePage from './pages/PlatformGovernancePage';
+import { SUPER_ADMIN_ROLES } from './utils/formatters';
 
 function ProtectedModule({ children }) {
   return (
@@ -32,8 +39,14 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            <Route path="/login" element={<AdminLoginPage />} />
+            <Route path="/theater-login" element={<TheaterLoginPage />} />
+            <Route path="/super-admin-login" element={<AdminLoginPage />} />
+            <Route path="/login" element={<TheaterLoginPage />} />
             <Route path="/" element={<ProtectedModule><DashboardAnalyticsPage /></ProtectedModule>} />
+            <Route path="/theater-profile" element={<ProtectedModule><TheaterProfilePage /></ProtectedModule>} />
+            <Route path="/theater-ops" element={<ProtectedModule><TheaterOpsPage /></ProtectedModule>} />
+            <Route path="/counter-booking" element={<ProtectedModule><CounterBookingPage /></ProtectedModule>} />
+            <Route path="/qr-validator" element={<ProtectedModule><QRValidatorPage /></ProtectedModule>} />
             <Route path="/staff" element={<ProtectedModule><StaffManagementPage /></ProtectedModule>} />
             <Route path="/movies" element={<ProtectedModule><MovieManagementPage /></ProtectedModule>} />
             <Route path="/screens" element={<ProtectedModule><ScreenSeatManagementPage /></ProtectedModule>} />
@@ -45,6 +58,14 @@ export default function App() {
             <Route path="/customers" element={<ProtectedModule><CustomerManagementPage /></ProtectedModule>} />
             <Route path="/tickets" element={<ProtectedModule><SupportTicketsAdminPage /></ProtectedModule>} />
             <Route path="/activity-logs" element={<ProtectedModule><ActivityLogsPage /></ProtectedModule>} />
+            <Route
+              path="/platform"
+              element={
+                <ProtectedRoute allowedRoles={SUPER_ADMIN_ROLES}>
+                  <AdminLayout><PlatformGovernancePage /></AdminLayout>
+                </ProtectedRoute>
+              }
+            />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

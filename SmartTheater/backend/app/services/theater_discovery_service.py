@@ -42,7 +42,7 @@ CITY_SEARCH_OVERRIDES: dict[str, tuple[str, int]] = {
     "kolkata": ("Kolkata", 30000),
     "pune": ("Pune", 30000),
     "ahmedabad": ("Ahmedabad", 28000),
-    "nashik": ("Nashik", 25000),
+    "nashik": ("Nashik", 60000),
     "goa": ("Panaji, Goa", 40000),
     "chhatrapati sambhajinagar": ("Aurangabad, Maharashtra", 25000),
 }
@@ -80,6 +80,38 @@ CURATED_CITY_CINEMAS: dict[str, list[dict[str, Any]]] = {
             "location": "Nashik-Pune Road, Tagore Nagar, Upnagar, Nashik 422006",
             "city": "Nashik",
             "distance_km": 6.8,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-ozone-ojhar",
+            "name": "Ozone Cinema · Ojhar",
+            "location": "Ozone Mall, Mumbai-Agra Highway, Ojhar, Nashik, Maharashtra 422206",
+            "city": "Nashik",
+            "distance_km": 22.0,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-raviraj-niphad",
+            "name": "Raviraj Theatre · Niphad",
+            "location": "Runwal Nagar, Behind Shani Mandir, Niphad, Nashik, Maharashtra 422303",
+            "city": "Nashik",
+            "distance_km": 38.0,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-pratap-sinnar",
+            "name": "Pratap Talkies · Sinnar",
+            "location": "Sinnar, Nashik District, Maharashtra 422103",
+            "city": "Nashik",
+            "distance_km": 28.0,
+            "source": "Directory",
+        },
+        {
+            "osm_id": "dir/nashik-laxmi-yeola",
+            "name": "Laxmi Cineplex · Yeola",
+            "location": "Babulgaonkar Wada, Yeola, Nashik District, Maharashtra 423401",
+            "city": "Nashik",
+            "distance_km": 58.0,
             "source": "Directory",
         },
     ],
@@ -260,7 +292,8 @@ def discover_theaters_in_city(
     # Append curated real cinemas when OSM has sparse/missing coverage for this city
     for extra in CURATED_CITY_CINEMAS.get(key, []):
         norm_name = " ".join(extra["name"].lower().split())
-        if norm_name in seen_names:
+        base_name = norm_name.split("·")[0].strip()
+        if norm_name in seen_names or any(s == base_name or s.startswith(base_name) or base_name.startswith(s) for s in seen_names):
             continue
         seen_names.add(norm_name)
         theaters.append({

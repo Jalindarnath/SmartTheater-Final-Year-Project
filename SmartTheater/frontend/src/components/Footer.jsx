@@ -29,6 +29,9 @@ export default function Footer() {
           <Link to="/movies" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
             Now showing
           </Link>
+          <Link to="/register-theater" style={{ color: 'var(--teal-primary)', fontWeight: 600, transition: 'color 0.2s' }}>
+            List your theater
+          </Link>
           <Link to="/support" style={{ color: 'var(--text-muted)', transition: 'color 0.2s' }}>
             Help center
           </Link>

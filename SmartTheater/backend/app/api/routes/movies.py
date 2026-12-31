@@ -43,6 +43,8 @@ def list_movies(
     language: Optional[str] = Query(None),
     screen: Optional[str] = Query(None, description="Filter by screen format or screen number"),
     city: Optional[str] = Query(None, description="Filter movies with upcoming shows in this city"),
+    theater_slug: Optional[str] = Query(None, description="Filter movies showing at a specific theater storefront"),
+    only_with_shows: bool = Query(False, description="If true, return only movies that have active upcoming shows"),
     q: Optional[str] = Query(None, description="Search query across title, description, genre"),
     search: Optional[str] = Query(None, description="Legacy alias for q"),
     page: int = Query(1, ge=1),
@@ -63,7 +65,7 @@ def list_movies(
     if language:
         query = query.filter(Movie.language.ilike(f"%{language}%"))
 
-    if show_date is not None or screen is not None or (city and city.strip()):
+    if show_date is not None or screen is not None or (city and city.strip()) or (theater_slug and theater_slug.strip()) or only_with_shows:
         now = datetime.now(timezone.utc)
         show_q = (
             db.query(Show.movie_id)
@@ -71,10 +73,14 @@ def list_movies(
             .join(Theater, Theater.id == Screen.theater_id)
             .filter(
                 Show.is_active == True,
+                Show.show_status.in_(["Active", "Scheduled"]),
                 Theater.is_active == True,
+                Theater.status == "Active",
                 Show.show_datetime > now,
             )
         )
+        if theater_slug and theater_slug.strip():
+            show_q = show_q.filter(func.lower(Theater.slug) == theater_slug.strip().lower())
         if city and city.strip():
             show_q = show_q.filter(func.lower(Theater.city) == city.strip().lower())
         if show_date is not None:
@@ -195,7 +201,9 @@ def get_shows_for_movie(
         .filter(
             Show.movie_id == movie_id,
             Show.is_active == True,
+            Show.show_status.in_(["Active", "Scheduled"]),
             Theater.is_active == True,
+            Theater.status == "Active",
             Show.show_datetime > now,
         )
     )

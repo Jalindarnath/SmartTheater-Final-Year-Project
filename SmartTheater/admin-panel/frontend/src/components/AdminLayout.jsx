@@ -20,55 +20,83 @@ import {
   Menu,
   X,
   ShieldCheck,
+  Building2,
+  QrCode,
+  Ticket,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { ROLES, SUPER_ADMIN_ROLES } from '../utils/formatters';
+
+const ALL_ADMINS = [...SUPER_ADMIN_ROLES, ROLES.THEATER_ADMIN];
+const OPERATORS = [...ALL_ADMINS, ROLES.THEATER_MANAGER];
+const BOOKERS = [...OPERATORS, ROLES.BOOKING_STAFF];
+const VALIDATORS = [...BOOKERS, ROLES.TICKET_VALIDATOR];
 
 const NAV_GROUPS = [
   {
     label: 'Overview',
-    items: [{ to: '/', label: 'Dashboard & Analytics', icon: LayoutDashboard, end: true }],
+    items: [
+      { to: '/', label: 'Dashboard & Analytics', icon: LayoutDashboard, end: true, roles: OPERATORS },
+      { to: '/theater-profile', label: 'Theater Profile', icon: Building2, roles: OPERATORS },
+      { to: '/theater-ops', label: 'Policies & Closing', icon: SlidersHorizontal, roles: OPERATORS },
+    ],
+  },
+  {
+    label: 'Box Office & Entry',
+    items: [
+      { to: '/counter-booking', label: 'Counter Booking', icon: Ticket, roles: BOOKERS },
+      { to: '/qr-validator', label: 'QR Ticket Validator', icon: QrCode, roles: VALIDATORS },
+    ],
   },
   {
     label: 'Cinema Operations',
     items: [
-      { to: '/movies', label: 'Movie Management', icon: Film },
-      { to: '/screens', label: 'Screens & Seats', icon: Monitor },
-      { to: '/shows', label: 'Show Management', icon: CalendarClock },
-      { to: '/pricing', label: 'Pricing Management', icon: IndianRupee },
+      { to: '/movies', label: 'Movie Management', icon: Film, roles: OPERATORS },
+      { to: '/screens', label: 'Screens & Seats', icon: Monitor, roles: OPERATORS },
+      { to: '/shows', label: 'Show Management', icon: CalendarClock, roles: OPERATORS },
+      { to: '/pricing', label: 'Pricing Management', icon: IndianRupee, roles: ALL_ADMINS },
     ],
   },
   {
     label: 'Commerce & Finance',
     items: [
-      { to: '/bookings', label: 'Bookings & Payments', icon: CreditCard },
-      { to: '/refunds', label: 'Refund Management', icon: RotateCcw },
-      { to: '/discounts', label: 'Discounts & Coupons', icon: Tag },
+      { to: '/bookings', label: 'Bookings & Payments', icon: CreditCard, roles: BOOKERS },
+      { to: '/refunds', label: 'Refund Management', icon: RotateCcw, roles: OPERATORS },
+      { to: '/discounts', label: 'Discounts & Coupons', icon: Tag, roles: OPERATORS },
     ],
   },
   {
     label: 'People & Support',
     items: [
-      { to: '/staff', label: 'Staff Management', icon: Users },
-      { to: '/customers', label: 'Customer Management', icon: UserCheck },
-      { to: '/tickets', label: 'Support Tickets', icon: Headphones },
+      { to: '/staff', label: 'Staff Management', icon: Users, roles: ALL_ADMINS },
+      { to: '/customers', label: 'Customer Management', icon: UserCheck, roles: ALL_ADMINS },
+      { to: '/tickets', label: 'Support Tickets', icon: Headphones, roles: OPERATORS },
+    ],
+  },
+  {
+    label: 'Super Admin',
+    items: [
+      { to: '/platform', label: 'Platform Control', icon: ShieldCheck, roles: SUPER_ADMIN_ROLES },
     ],
   },
   {
     label: 'Governance',
-    items: [{ to: '/activity-logs', label: 'Activity Logs', icon: History }],
+    items: [{ to: '/activity-logs', label: 'Activity Logs', icon: History, roles: OPERATORS }],
   },
 ];
 
 export default function AdminLayout({ children }) {
-  const { user, logout } = useAuth();
+  const { user, myTheater, isSuperAdmin, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = async () => {
+    const goSuper = isSuperAdmin;
     await logout();
-    navigate('/login');
+    navigate(goSuper ? '/super-admin-login' : '/theater-login');
   };
 
   const customerUrl = import.meta.env.VITE_CUSTOMER_APP_URL || 'http://localhost:5173';
@@ -99,7 +127,7 @@ export default function AdminLayout({ children }) {
                 width: '34px',
                 height: '34px',
                 borderRadius: '10px',
-                background: 'var(--teal-primary)',
+                background: myTheater?.brand_color || 'var(--teal-primary)',
                 display: 'grid',
                 placeItems: 'center',
                 color: '#ffffff',
@@ -110,17 +138,20 @@ export default function AdminLayout({ children }) {
             </div>
             <div>
               <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.08rem', color: '#ffffff' }}>
-                SmartTheater
+                {isSuperAdmin ? 'SmartTheater' : (myTheater?.name || 'SmartTheater')}
               </div>
               <div style={{ fontSize: '0.72rem', color: '#94a3b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                Admin Control Center
+                {isSuperAdmin ? 'Super Admin Platform' : (myTheater ? `${myTheater.city} · Theater Portal` : 'Theater Portal')}
               </div>
             </div>
           </div>
         </div>
 
         <nav style={{ flex: 1, padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {NAV_GROUPS.map((group) => (
+          {NAV_GROUPS.map((group) => {
+            const visibleItems = group.items.filter((item) => !item.roles || item.roles.includes(user?.role));
+            if (visibleItems.length === 0) return null;
+            return (
             <div key={group.label}>
               <div
                 style={{
@@ -135,7 +166,7 @@ export default function AdminLayout({ children }) {
                 {group.label}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                {group.items.map((item) => {
+                {visibleItems.map((item) => {
                   const Icon = item.icon;
                   return (
                     <NavLink
@@ -162,7 +193,8 @@ export default function AdminLayout({ children }) {
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div style={{ padding: '14px 16px', borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: '0.78rem' }}>

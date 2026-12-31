@@ -393,6 +393,24 @@ export default function MyBookingsPage() {
                               <Link to={`/booking/confirmation/${bk.id}`} className="btn-outline" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
                                 Full receipt
                               </Link>
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                                onClick={async () => {
+                                  try {
+                                    const html = await api.getBookingReceiptHtml(bk.id);
+                                    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+                                    const url = URL.createObjectURL(blob);
+                                    window.open(url, '_blank', 'noopener,noreferrer');
+                                    setTimeout(() => URL.revokeObjectURL(url), 60000);
+                                  } catch (err) {
+                                    setErrorMessage(err.message || 'Could not download receipt.');
+                                  }
+                                }}
+                              >
+                                Download tax invoice
+                              </button>
                             </>
                           )}
 

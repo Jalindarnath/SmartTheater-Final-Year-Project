@@ -190,6 +190,32 @@ export default function LoginPage() {
             </Link>
           </p>
 
+          <div
+            style={{
+              borderTop: '1px solid var(--border-subtle)',
+              paddingTop: '14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              fontSize: '0.8rem',
+            }}
+          >
+            <a
+              href={`${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/theater-login`}
+              style={{ color: 'var(--teal-primary)', fontWeight: 600 }}
+            >
+              Theater Owner Login →
+            </a>
+            <a
+              href={`${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/super-admin-login`}
+              style={{ color: 'var(--text-muted)', fontWeight: 600 }}
+            >
+              Super Admin Login
+            </a>
+          </div>
+
           {import.meta.env.DEV && DEV_PERSONAS && (
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '16px', marginTop: '4px' }}>
               <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-dim)', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>

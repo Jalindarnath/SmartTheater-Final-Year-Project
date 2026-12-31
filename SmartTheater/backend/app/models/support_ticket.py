@@ -65,7 +65,8 @@ class SupportTicket(Base):
     customer_email = Column(String(255), nullable=True)
     customer_name = Column(String(120), nullable=True)
 
-    # Optional booking linkage
+    # Optional booking & theater linkage
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
     booking_id = Column(String(36), ForeignKey("bookings.id"), nullable=True, index=True)
     related_booking_ref = Column(String(30), nullable=True)
 

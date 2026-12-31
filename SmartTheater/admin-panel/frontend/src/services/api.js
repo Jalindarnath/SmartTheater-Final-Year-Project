@@ -85,7 +85,7 @@ async function parseErrorResponse(response) {
   return new ApiError({ status: response.status, code, message, details, retryAfter, requestId });
 }
 
-const SKIP_401_PATHS = ['/auth/login'];
+const SKIP_401_PATHS = ['/auth/login', '/auth/theater/login', '/auth/super-admin/login'];
 
 async function executeFetch(endpoint, options = {}, { rawResponse = false } = {}) {
   const url = `${BASE_URL}${endpoint}`;
@@ -144,6 +144,10 @@ export const adminApi = {
   // Auth
   login: (email, password) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  theaterLogin: (email, password) =>
+    request('/auth/theater/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  superAdminLogin: (email, password) =>
+    request('/auth/super-admin/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   getMe: () => request('/auth/me'),
 
@@ -183,6 +187,20 @@ export const adminApi = {
 
   // 4. Theater, Screen & Seat Management
   getTheaters: () => request('/admin/theaters'),
+  getMyTheater: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/theaters/my${q ? `?${q}` : ''}`);
+  },
+  updateMyTheater: (payload, theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/theaters/my${q ? `?${q}` : ''}`, { method: 'PATCH', body: JSON.stringify(payload) });
+  },
+  updateTheaterStatus: (theaterId, payload) =>
+    request(`/admin/theaters/${theaterId}/status`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  createCounterBooking: (payload) =>
+    request('/admin/bookings/counter', { method: 'POST', body: JSON.stringify(payload) }),
+  validateQrTicket: (payload) =>
+    request('/admin/tickets/validate-qr', { method: 'POST', body: JSON.stringify(payload) }),
   discoverTheaters: (city, refresh = false) => {
     const q = toQueryString({ city, refresh: refresh ? 'true' : undefined });
     return request(`/theaters/discover?${q}`);
@@ -301,5 +319,53 @@ export const adminApi = {
     const q = toQueryString(params);
     return requestWithMeta(`/admin/activity-logs${q ? `?${q}` : ''}`);
   },
+
+  // 13. Policies, Blackouts, Announcements, Closing Reports, Reconciliation & Monitoring
+  getPolicies: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/policies${q ? `?${q}` : ''}`);
+  },
+  updatePolicies: (payload) =>
+    request('/admin/policies', { method: 'PUT', body: JSON.stringify(payload) }),
+  getBlackouts: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/blackouts${q ? `?${q}` : ''}`);
+  },
+  createBlackout: (payload) =>
+    request('/admin/blackouts', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteBlackout: (id) => request(`/admin/blackouts/${id}`, { method: 'DELETE' }),
+  getAnnouncements: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/announcements${q ? `?${q}` : ''}`);
+  },
+  createAnnouncement: (payload) =>
+    request('/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteAnnouncement: (id) => request(`/admin/announcements/${id}`, { method: 'DELETE' }),
+  getDailyClosingReport: (params = {}) => {
+    const q = toQueryString(params);
+    return request(`/admin/reports/daily-closing${q ? `?${q}` : ''}`);
+  },
+  exportDailyClosingCsv: (params = {}) => {
+    const q = toQueryString({ ...params, format: 'csv' });
+    return requestBlob(`/admin/reports/daily-closing${q ? `?${q}` : ''}`);
+  },
+  reconcilePayments: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/payments/reconcile${q ? `?${q}` : ''}`, { method: 'POST' });
+  },
+  triggerLifecycleSweep: () => request('/admin/shows/lifecycle-sweep', { method: 'POST' }),
+  getOpsStatus: () => request('/admin/ops/status'),
+  getNotifications: () => request('/notifications'),
+  markAllNotificationsRead: () => request('/notifications/read-all', { method: 'POST' }),
+
+  // 14. Super Admin Platform Governance
+  getPlatformOverview: () => request('/admin/platform/overview'),
+  getPlatformTheaters: (params = {}) => {
+    const q = toQueryString(params);
+    return request(`/admin/platform/theaters${q ? `?${q}` : ''}`);
+  },
+  broadcastPlatformNotification: (payload) =>
+    request('/admin/platform/broadcast', { method: 'POST', body: JSON.stringify(payload) }),
+  getPlatformMoviesAudit: () => request('/admin/platform/movies-audit'),
 };
 

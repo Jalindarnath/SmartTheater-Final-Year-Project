@@ -20,10 +20,13 @@ def record_activity(
     entity_id: Optional[str],
     summary: str,
     details: Optional[dict[str, Any]] = None,
+    theater_id: Optional[str] = None,
 ) -> ActivityLog:
     """Attach a new ActivityLog entry to the active DB session."""
+    resolved_theater_id = theater_id if theater_id is not None else getattr(actor, "theater_id", None)
     entry = ActivityLog(
         id=str(uuid.uuid4()),
+        theater_id=resolved_theater_id,
         actor_id=actor.id if actor else None,
         actor_name=actor.full_name if actor else "System",
         actor_email=actor.email if actor else None,

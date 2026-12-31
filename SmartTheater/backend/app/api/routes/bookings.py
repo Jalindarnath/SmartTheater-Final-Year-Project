@@ -8,11 +8,25 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import get_current_user, require_admin, require_staff
+from app.api.dependencies import (
+    assert_theater_access,
+    get_current_user,
+    get_scoped_theater_id,
+    is_theater_scoped,
+    require_admin,
+    require_booking_staff,
+    require_staff,
+    require_ticket_validator,
+)
+from zoneinfo import ZoneInfo
+from app.services.lifecycle_service import get_theater_policy_dict
+from app.services.notification_service import notify_user, notify_theater_admins
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.booking import (
@@ -32,11 +46,14 @@ from app.schemas import (
     BookingCreateRequest,
     BookingItemResponse,
     BookingResponse,
+    CounterBookingCreateRequest,
     ETicketResponse,
     MockPayRequest,
     PaymentOrderResponse,
     PaymentSimulateRequest,
     PaymentSummaryResponse,
+    QRValidateRequest,
+    QRValidateResponse,
     RefundSummaryResponse,
 )
 from app.services import email_service, payment_service, seat_lock_service
@@ -58,6 +75,10 @@ def _generate_booking_reference(created_at: datetime) -> str:
     date_part = created_at.strftime("%d%m%y")
     random_part = str(uuid.uuid4().int)[:4]
     return f"ST-{date_part}-{random_part}"
+
+
+def _generate_qr_token() -> str:
+    return f"ST-{uuid.uuid4().hex[:24].upper()}"
 
 
 def _build_qr_svg(payload_str: str) -> str:
@@ -90,6 +111,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
     movie_title = None
     show_datetime = None
     theater_name = None
+    theater_slug = None
     screen_number = None
     cancellation_cutoff_hours = None
 
@@ -108,6 +130,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
             movie_title = show.movie.title
             show_datetime = show.show_datetime
             theater_name = show.screen.theater.name
+            theater_slug = show.screen.theater.slug
             screen_number = show.screen.screen_number
             cancellation_cutoff_hours = show.cancellation_cutoff_hours
 
@@ -170,6 +193,10 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         id=booking.id,
         reference=booking.reference,
         user_id=booking.user_id,
+        theater_id=booking.theater_id,
+        booking_source=getattr(booking, "booking_source", "online") or "online",
+        qr_token=getattr(booking, "qr_token", None),
+        checked_in_at=getattr(booking, "checked_in_at", None),
         customer_name=user_obj.full_name if user_obj else None,
         customer_email=user_obj.email if user_obj else booking.contact_email,
         status=booking.status.value,
@@ -186,6 +213,7 @@ def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
         movie_title=movie_title,
         show_datetime=show_datetime,
         theater_name=theater_name,
+        theater_slug=theater_slug,
         screen_number=screen_number,
         cancellation_cutoff_hours=cancellation_cutoff_hours,
         payment=payment_summary,
@@ -295,6 +323,23 @@ def finalize_verified_payment(
             ss.status = ShowSeatStatus.booked
             ss.booked_by_booking_id = booking.id
         booking.status = BookingStatus.confirmed
+        notify_user(
+            db,
+            user_id=booking.user_id,
+            theater_id=booking.theater_id,
+            category="booking",
+            title=f"Booking Confirmed ({booking.reference})",
+            message=f"Your booking {booking.reference} for ₹{booking.total_amount:.2f} is confirmed. Show your QR ticket at entry!",
+            link=f"/booking/confirmation/{booking.id}",
+        )
+        notify_theater_admins(
+            db,
+            theater_id=booking.theater_id,
+            category="booking",
+            title=f"New Online Booking ({booking.reference})",
+            message=f"Confirmed booking {booking.reference} (₹{booking.total_amount:.2f}).",
+            link="/bookings",
+        )
         db.commit()
         db.refresh(booking)
 
@@ -360,8 +405,25 @@ def create_booking(
     )
     if not show:
         raise HTTPException(status_code=404, detail="Show not found or no longer active.")
+    if getattr(show, "show_status", "Active") in ("Cancelled", "Completed"):
+        raise HTTPException(status_code=409, detail=f"Bookings are closed: show status is '{show.show_status}'.")
+    if show.screen and show.screen.theater and (
+        not show.screen.theater.is_active or getattr(show.screen.theater, "status", "Active") != "Active"
+    ):
+        raise HTTPException(status_code=409, detail="This theater is not currently accepting online bookings.")
+    now_check = datetime.now(timezone.utc)
+    if show.booking_open_at and now_check < _ensure_utc(show.booking_open_at):
+        raise HTTPException(status_code=409, detail="Booking window for this show has not opened yet.")
+    if show.booking_close_at and now_check > _ensure_utc(show.booking_close_at):
+        raise HTTPException(status_code=409, detail="Booking window for this show has closed.")
 
     seat_ids = list(dict.fromkeys(payload.seat_ids))
+    policy = get_theater_policy_dict(db, show.screen.theater_id if show.screen else None)
+    if len(seat_ids) > int(policy.get("max_seats_per_booking", 10)):
+        raise HTTPException(
+            status_code=422,
+            detail=f"This theater allows at most {policy['max_seats_per_booking']} seats per booking.",
+        )
 
     try:
         seat_lock_service.reconcile_expired_show_seats(db, show_id=show.id)
@@ -435,15 +497,20 @@ def create_booking(
             },
         )
 
+    ist_show_dt = _ensure_utc(show.show_datetime).astimezone(ZoneInfo("Asia/Kolkata"))
+    is_weekend = ist_show_dt.weekday() in (5, 6)
+    wk_mult = float(getattr(show, "weekend_multiplier", 1.0) or 1.0) if is_weekend else 1.0
+
     ticket_amount = 0.0
     seat_price_map: dict[str, tuple] = {}
     for ss in show_seats:
         seat = seat_map[ss.seat_id]
-        ticket_amount += ss.price
-        seat_price_map[ss.seat_id] = (ss.price, seat.seat_type.value, seat.seat_label)
+        eff_price = round(ss.price * wk_mult, 2)
+        ticket_amount += eff_price
+        seat_price_map[ss.seat_id] = (eff_price, seat.seat_type.value, seat.seat_label)
 
-    convenience_fee = show.convenience_fee if show.convenience_fee is not None else settings.DEFAULT_CONVENIENCE_FEE
-    gst_rate = show.gst_rate if show.gst_rate is not None else settings.DEFAULT_GST_RATE
+    convenience_fee = show.convenience_fee if show.convenience_fee is not None else float(policy.get("convenience_fee", settings.DEFAULT_CONVENIENCE_FEE))
+    gst_rate = show.gst_rate if show.gst_rate is not None else float(policy.get("gst_rate", settings.DEFAULT_GST_RATE))
     gst_amount = round(convenience_fee * gst_rate, 2)
     subtotal = round(ticket_amount + convenience_fee + gst_amount, 2)
 
@@ -463,6 +530,9 @@ def create_booking(
         )
         if not discount_code_obj:
             raise HTTPException(status_code=400, detail="Invalid or inactive discount code.")
+        show_theater_id = show.screen.theater_id if show.screen else None
+        if discount_code_obj.theater_id and show_theater_id and discount_code_obj.theater_id != show_theater_id:
+            raise HTTPException(status_code=400, detail="This promo code is not valid for the selected theater.")
         if discount_code_obj.valid_from and now_utc < _ensure_utc(discount_code_obj.valid_from):
             raise HTTPException(status_code=400, detail="Discount code is not yet valid.")
         if discount_code_obj.valid_until and now_utc > _ensure_utc(discount_code_obj.valid_until):
@@ -491,6 +561,9 @@ def create_booking(
         id=booking_id,
         reference=reference,
         user_id=current_user.id,
+        theater_id=show.screen.theater_id if show.screen else None,
+        booking_source="online",
+        qr_token=_generate_qr_token(),
         status=BookingStatus.pending,
         ticket_amount=ticket_amount,
         convenience_fee=convenience_fee,
@@ -805,7 +878,7 @@ def simulate_payment(
         ).all()
         for ss in show_seats:
             holder = active_locks.get(seat_labels.get(ss.seat_id, ""))
-            if ss.booked_by_booking_id == booking.id or holder in (None, owner_id):
+            if ss.booked_by_booking_id == booking.id or holder in (None, current_user.id):
                 ss.status = ShowSeatStatus.available
                 ss.booked_by_booking_id = None
 
@@ -844,14 +917,32 @@ def get_booking_ticket(
         raise HTTPException(status_code=409, detail="E-ticket is available only for Confirmed bookings.")
 
     resp = _booking_to_response(booking, db)
+    theater_address = None
+    if booking.items:
+        sh = (
+            db.query(Show)
+            .options(joinedload(Show.screen).joinedload(Screen.theater))
+            .filter(Show.id == booking.items[0].show_id)
+            .first()
+        )
+        if sh and sh.screen and sh.screen.theater:
+            theater_address = f"{sh.screen.theater.location}, {sh.screen.theater.city}"
+    if not booking.qr_token:
+        booking.qr_token = _generate_qr_token()
+        db.commit()
     seat_labels = [item.seat_label for item in booking.items]
-    qr_payload = f"SMARTTHEATER|{booking.reference}|{booking.id}|{','.join(seat_labels)}"
+    qr_payload = f"SMARTTHEATER|{booking.qr_token}|{booking.reference}|{','.join(seat_labels)}"
     return ETicketResponse(
         booking_id=booking.id,
         reference=booking.reference,
+        qr_token=booking.qr_token,
+        booking_source=getattr(booking, "booking_source", "online") or "online",
+        checked_in_at=getattr(booking, "checked_in_at", None),
         status=booking.status.value,
         movie_title=resp.movie_title,
         theater_name=resp.theater_name,
+        theater_address=theater_address,
+        theater_slug=resp.theater_slug,
         screen_number=resp.screen_number,
         show_datetime=resp.show_datetime,
         seats=seat_labels,
@@ -905,6 +996,222 @@ def list_my_bookings(
     return [_booking_to_response(b, db) for b in bookings]
 
 
+class BookingRescheduleRequest(BaseModel):
+    new_show_id: str
+    new_seat_ids: List[str] = Field(..., min_length=1, max_length=10)
+
+
+@router.get("/{booking_id}/receipt")
+def download_booking_receipt(
+    booking_id: str,
+    format: str = Query("html", pattern=r"^(html|json)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a printable tax receipt (HTML) or structured invoice (JSON) for a booking."""
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.payment), joinedload(Booking.user))
+        .filter(Booking.id == booking_id)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if current_user.role == UserRole.customer and booking.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied.")
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, booking.theater_id)
+
+    resp = _booking_to_response(booking, db)
+    pay = booking.payment
+    invoice_data = {
+        "invoice_no": f"INV-{booking.reference}",
+        "booking_reference": booking.reference,
+        "booking_source": resp.booking_source,
+        "status": resp.status,
+        "theater_name": resp.theater_name,
+        "movie_title": resp.movie_title,
+        "screen_number": resp.screen_number,
+        "show_datetime": resp.show_datetime.isoformat() if resp.show_datetime else None,
+        "seats": [i.seat_label for i in booking.items],
+        "ticket_amount": booking.ticket_amount,
+        "convenience_fee": booking.convenience_fee,
+        "gst_amount": booking.gst_amount,
+        "discount_amount": booking.discount_amount,
+        "total_amount": booking.total_amount,
+        "payment_status": pay.status.value if pay else None,
+        "payment_method": booking.payment_method,
+        "payment_id": pay.razorpay_payment_id if pay else None,
+        "customer_email": booking.contact_email,
+        "qr_token": booking.qr_token,
+        "issued_at": booking.created_at.isoformat() if booking.created_at else None,
+    }
+    if format == "json":
+        return invoice_data
+
+    seats_str = ", ".join(invoice_data["seats"]) or "—"
+    html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Receipt {booking.reference}</title>
+<style>
+  body{{font-family:Segoe UI,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:32px;}}
+  .card{{max-width:640px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;}}
+  .row{{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:14px;}}
+  .total{{font-size:18px;font-weight:800;color:#0f766e;border-bottom:none;padding-top:14px;}}
+  h1{{margin:0 0 4px;font-size:22px;}} .muted{{color:#64748b;font-size:13px;}}
+  @media print{{body{{background:#fff;padding:0;}}.noprint{{display:none;}}}}
+</style></head><body><div class="card">
+  <h1>{resp.theater_name or 'SmartTheater'}</h1>
+  <div class="muted">Tax Receipt · Invoice {invoice_data['invoice_no']} · Ref {booking.reference}</div>
+  <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">
+  <div class="row"><span>Movie</span><strong>{resp.movie_title or '—'}</strong></div>
+  <div class="row"><span>Screen / Seats</span><strong>Screen {resp.screen_number or '—'} · {seats_str}</strong></div>
+  <div class="row"><span>Channel / Status</span><strong>{resp.booking_source.upper()} · {resp.status}</strong></div>
+  <div class="row"><span>QR Token</span><code>{booking.qr_token or '—'}</code></div>
+  <div class="row"><span>Ticket Subtotal</span><span>₹{booking.ticket_amount:.2f}</span></div>
+  <div class="row"><span>Convenience Fee</span><span>₹{booking.convenience_fee:.2f}</span></div>
+  <div class="row"><span>GST</span><span>₹{booking.gst_amount:.2f}</span></div>
+  <div class="row"><span>Discount</span><span>- ₹{booking.discount_amount:.2f}</span></div>
+  <div class="row total"><span>Total Paid</span><span>₹{booking.total_amount:.2f}</span></div>
+  <div class="muted" style="margin-top:12px;">Payment: {invoice_data['payment_status'] or '—'} ({booking.payment_method or '—'}) · Email: {booking.contact_email}</div>
+  <button class="noprint" onclick="window.print()" style="margin-top:18px;padding:10px 18px;background:#0f766e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:700;">Print / Save PDF</button>
+</div></body></html>"""
+    return HTMLResponse(
+        content=html,
+        headers={"Content-Disposition": f'inline; filename="receipt_{booking.reference}.html"'},
+    )
+
+
+@router.post("/{booking_id}/reschedule", response_model=BookingResponse)
+def reschedule_booking(
+    booking_id: str,
+    payload: BookingRescheduleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Reschedule a Confirmed booking to another active show of the SAME movie & theater
+    obeying the theater's reschedule policy. Atomically releases old seats and books new seats.
+    """
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.payment))
+        .filter(Booking.id == booking_id, Booking.user_id == current_user.id)
+        .with_for_update(of=Booking)
+        .first()
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking.status != BookingStatus.confirmed:
+        raise HTTPException(status_code=409, detail="Only Confirmed bookings can be rescheduled.")
+    if not booking.items:
+        raise HTTPException(status_code=409, detail="Booking has no seat items to reschedule.")
+
+    old_show = (
+        db.query(Show)
+        .options(joinedload(Show.screen))
+        .filter(Show.id == booking.items[0].show_id)
+        .first()
+    )
+    theater_id = (old_show.screen.theater_id if old_show and old_show.screen else None) or booking.theater_id
+    policy = get_theater_policy_dict(db, theater_id)
+    if not policy.get("reschedule_enabled", True):
+        raise HTTPException(status_code=403, detail="This theater does not allow online rescheduling.")
+
+    if old_show:
+        cutoff_hrs = int(policy.get("reschedule_cutoff_hours", 4))
+        cutoff = _ensure_utc(old_show.show_datetime) - timedelta(hours=cutoff_hrs)
+        if datetime.now(timezone.utc) > cutoff:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Reschedule window has closed. Must reschedule at least {cutoff_hrs} hours before the show.",
+            )
+
+    new_show = (
+        db.query(Show)
+        .options(joinedload(Show.screen))
+        .filter(Show.id == payload.new_show_id, Show.is_active == True)
+        .first()
+    )
+    if not new_show or getattr(new_show, "show_status", "Active") in ("Cancelled", "Completed"):
+        raise HTTPException(status_code=404, detail="Target show not found or unavailable.")
+    if old_show and new_show.screen.theater_id != old_show.screen.theater_id:
+        raise HTTPException(status_code=409, detail="Bookings can only be rescheduled within the same theater.")
+    if old_show and new_show.movie_id != old_show.movie_id:
+        raise HTTPException(status_code=409, detail="Bookings can only be rescheduled for the same movie.")
+    if _ensure_utc(new_show.show_datetime) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Target show must be in the future.")
+
+    new_seat_ids = sorted(set(payload.new_seat_ids))
+    if len(new_seat_ids) != len(booking.items):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Please select exactly {len(booking.items)} seat(s) to match your original booking.",
+        )
+
+    new_show_seats = (
+        db.execute(
+            select(ShowSeat)
+            .where(ShowSeat.show_id == new_show.id, ShowSeat.seat_id.in_(new_seat_ids))
+            .order_by(ShowSeat.seat_id)
+            .with_for_update(of=ShowSeat)
+        )
+        .scalars()
+        .all()
+    )
+    if len(new_show_seats) != len(new_seat_ids):
+        raise HTTPException(status_code=400, detail="One or more target seats are invalid.")
+    seat_map = {s.id: s for s in db.query(Seat).filter(Seat.id.in_(new_seat_ids)).all()}
+    taken = [seat_map[ss.seat_id].seat_label for ss in new_show_seats if ss.status != ShowSeatStatus.available]
+    if taken:
+        raise HTTPException(status_code=409, detail=f"Target seats are not available: {', '.join(taken)}")
+
+    # Release old seats
+    if old_show:
+        old_seat_ids = [i.seat_id for i in booking.items]
+        db.query(ShowSeat).filter(
+            ShowSeat.show_id == old_show.id,
+            ShowSeat.seat_id.in_(old_seat_ids),
+            ShowSeat.booked_by_booking_id == booking.id,
+        ).update({ShowSeat.status: ShowSeatStatus.available, ShowSeat.booked_by_booking_id: None}, synchronize_session=False)
+
+    # Replace booking items & book new seats
+    db.query(BookingItem).filter(BookingItem.booking_id == booking.id).delete(synchronize_session=False)
+    for ss in new_show_seats:
+        seat = seat_map[ss.seat_id]
+        ss.status = ShowSeatStatus.booked
+        ss.booked_by_booking_id = booking.id
+        db.add(BookingItem(
+            booking_id=booking.id,
+            show_id=new_show.id,
+            seat_id=seat.id,
+            seat_label=seat.seat_label,
+            seat_type=seat.seat_type.value,
+            price=ss.price,
+        ))
+
+    notify_user(
+        db,
+        user_id=booking.user_id,
+        theater_id=theater_id,
+        category="booking",
+        title=f"Booking Rescheduled ({booking.reference})",
+        message=f"Moved to Screen {new_show.screen.screen_number} · Seats {', '.join(seat_map[s].seat_label for s in new_seat_ids)}.",
+        link="/my-bookings",
+    )
+    record_activity(
+        db,
+        actor=current_user,
+        action="booking.rescheduled",
+        entity_type="booking",
+        entity_id=booking.id,
+        summary=f"Rescheduled booking {booking.reference} from show {old_show.id if old_show else '?'} to {new_show.id}",
+        theater_id=theater_id,
+    )
+    db.commit()
+    db.refresh(booking)
+    return _booking_to_response(booking, db)
+
+
 @router.get("/{booking_id}", response_model=BookingResponse)
 def get_booking(
     booking_id: str,
@@ -926,6 +1233,8 @@ def get_booking(
     booking = q.first()
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, booking.theater_id)
     return _booking_to_response(booking, db)
 
 
@@ -952,18 +1261,29 @@ def cancel_booking(
     )
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
+    assert_theater_access(current_admin, booking.theater_id)
     if booking.status not in (BookingStatus.pending, BookingStatus.confirmed):
         raise HTTPException(status_code=409, detail=f"Cannot cancel a booking with status '{booking.status.value}'.")
 
     if booking.items:
-        show = db.query(Show).filter(Show.id == booking.items[0].show_id).first()
+        show = db.query(Show).options(joinedload(Show.screen)).filter(Show.id == booking.items[0].show_id).first()
+        theater_id_for_policy = (show.screen.theater_id if show and show.screen else None) or booking.theater_id
+        policy = get_theater_policy_dict(db, theater_id_for_policy)
+        if not policy.get("cancellation_enabled", True):
+            raise HTTPException(
+                status_code=403,
+                detail="This theater does not allow online booking cancellations.",
+            )
         if show:
-            cutoff = _ensure_utc(show.show_datetime) - timedelta(hours=show.cancellation_cutoff_hours)
+            cutoff_hrs = int(policy.get("cancellation_cutoff_hours", show.cancellation_cutoff_hours or 2))
+            cutoff = _ensure_utc(show.show_datetime) - timedelta(hours=cutoff_hrs)
             if datetime.now(timezone.utc) > cutoff:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Cancellation window has closed. Cancellations must be made at least {show.cancellation_cutoff_hours} hours before the show.",
+                    detail=f"Cancellation window has closed. Cancellations must be made at least {cutoff_hrs} hours before the show.",
                 )
+    else:
+        policy = get_theater_policy_dict(db, booking.theater_id)
 
     seat_ids = [item.seat_id for item in booking.items]
     show_id = booking.items[0].show_id if booking.items else None
@@ -991,14 +1311,35 @@ def cancel_booking(
             dc.times_used -= 1
 
     if booking.payment and booking.payment.status == PaymentStatus.success and not booking.refund_requests:
-        refund_amount = max(0.0, round(booking.ticket_amount - booking.discount_amount, 2))
+        refund_pct = float(policy.get("refund_percent_before_cutoff", 100.0)) / 100.0
+        base_refundable = max(0.0, float(booking.ticket_amount) - float(booking.discount_amount))
+        refund_amount = round(base_refundable * max(0.0, min(1.0, refund_pct)), 2)
         db.add(RefundRequest(
             id=str(uuid.uuid4()),
             booking_id=booking.id,
             amount=refund_amount,
             status=RefundStatus.pending,
-            reason="Customer cancellation",
+            reason=f"Customer cancellation ({int(refund_pct * 100)}% per theater policy)",
         ))
+
+    notify_user(
+        db,
+        user_id=booking.user_id,
+        theater_id=booking.theater_id,
+        category="booking",
+        title=f"Booking Cancelled ({booking.reference})",
+        message=f"Booking {booking.reference} was cancelled. Any eligible refund has been queued for review.",
+        link="/my-bookings",
+    )
+    record_activity(
+        db,
+        actor=current_user,
+        action="booking.customer_cancelled",
+        entity_type="booking",
+        entity_id=booking.id,
+        summary=f"Customer cancelled booking {booking.reference}",
+        theater_id=booking.theater_id,
+    )
 
     db.commit()
     db.refresh(booking)
@@ -1024,13 +1365,18 @@ def list_all_bookings_for_staff_or_admin(
     response: Response,
     status_filter: Optional[str] = Query(None, alias="status"),
     payment_status: Optional[str] = Query(None),
+    booking_source: Optional[str] = Query(None),
+    theater_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_staff: User = Depends(require_staff),
+    current_staff: User = Depends(require_booking_staff),
     db: Session = Depends(get_db),
 ):
-    """Administrator & Support Staff: search and inspect all platform bookings with payment & refund summary."""
+    """Super Admin / Theater Admin / Manager / Booking Staff: tenant-isolated booking management."""
+    scoped_theater_id = get_scoped_theater_id(current_staff, theater_id)
     q = (
         db.query(Booking)
         .outerjoin(User, User.id == Booking.user_id)
@@ -1043,6 +1389,24 @@ def list_all_bookings_for_staff_or_admin(
         )
         .order_by(Booking.created_at.desc())
     )
+    if scoped_theater_id:
+        q = q.filter(Booking.theater_id == scoped_theater_id)
+    if booking_source in ("online", "counter"):
+        q = q.filter(Booking.booking_source == booking_source)
+    if date_from:
+        try:
+            df = datetime.fromisoformat(date_from)
+            q = q.filter(Booking.created_at >= (df if df.tzinfo else df.replace(tzinfo=timezone.utc)))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            dt = datetime.fromisoformat(date_to)
+            if len(date_to) == 10:
+                dt = dt + timedelta(days=1)
+            q = q.filter(Booking.created_at < (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)))
+        except ValueError:
+            pass
     if status_filter:
         try:
             validated_bs = BookingStatus(status_filter)
@@ -1091,6 +1455,7 @@ def admin_cancel_booking(
     )
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
+    assert_theater_access(current_admin, booking.theater_id)
     if booking.status not in (BookingStatus.pending, BookingStatus.confirmed):
         raise HTTPException(status_code=409, detail=f"Cannot cancel booking in '{booking.status.value}' state.")
 
@@ -1152,17 +1517,268 @@ def admin_cancel_booking(
     return _booking_to_response(booking, db)
 
 
+@staff_admin_router.post("/admin/bookings/counter", response_model=BookingResponse, status_code=201)
+def create_counter_booking(
+    payload: CounterBookingCreateRequest,
+    current_staff: User = Depends(require_booking_staff),
+    db: Session = Depends(get_db),
+):
+    """
+    Offline box-office counter sale: atomically locks and books ShowSeats immediately
+    so online customers see those seats as Booked in real time. Strictly theater-isolated.
+    """
+    show = (
+        db.query(Show)
+        .options(
+            joinedload(Show.screen).joinedload(Screen.theater),
+            joinedload(Show.movie),
+        )
+        .filter(Show.id == payload.show_id, Show.is_active == True)
+        .first()
+    )
+    if not show:
+        raise HTTPException(status_code=404, detail="Show not found or inactive.")
+    if getattr(show, "show_status", "Active") in ("Cancelled", "Completed"):
+        raise HTTPException(status_code=409, detail=f"Cannot sell tickets: show is '{show.show_status}'.")
+    show_theater_id = show.screen.theater_id if show.screen else None
+    assert_theater_access(current_staff, show_theater_id)
+
+    seat_ids = sorted(set(payload.seat_ids))
+    show_seats = (
+        db.execute(
+            select(ShowSeat)
+            .where(ShowSeat.show_id == show.id, ShowSeat.seat_id.in_(seat_ids))
+            .order_by(ShowSeat.seat_id)
+            .with_for_update(of=ShowSeat)
+        )
+        .scalars()
+        .all()
+    )
+    if len(show_seats) != len(seat_ids):
+        raise HTTPException(status_code=400, detail="One or more seat IDs are invalid for this show.")
+
+    seat_map = {s.id: s for s in db.query(Seat).filter(Seat.id.in_(seat_ids)).all()}
+    unavailable = [
+        seat_map[ss.seat_id].seat_label
+        for ss in show_seats
+        if ss.status != ShowSeatStatus.available
+    ]
+    if unavailable:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Seats are already booked, locked, or blocked: {', '.join(unavailable)}",
+        )
+
+    ist_show_dt = _ensure_utc(show.show_datetime).astimezone(ZoneInfo("Asia/Kolkata"))
+    wk_mult = float(getattr(show, "weekend_multiplier", 1.0) or 1.0) if ist_show_dt.weekday() in (5, 6) else 1.0
+
+    ticket_amount = 0.0
+    seat_price_map: dict[str, tuple] = {}
+    for ss in show_seats:
+        seat = seat_map[ss.seat_id]
+        eff_price = round(ss.price * wk_mult, 2)
+        ticket_amount += eff_price
+        seat_price_map[ss.seat_id] = (eff_price, seat.seat_type.value, seat.seat_label)
+
+    now_utc = datetime.now(timezone.utc)
+    discount_code_obj = None
+    discount_amount = 0.0
+    if payload.discount_code:
+        code_str = payload.discount_code.strip().upper()
+        discount_code_obj = (
+            db.query(DiscountCode)
+            .filter(DiscountCode.code == code_str, DiscountCode.is_active == True)
+            .with_for_update()
+            .first()
+        )
+        if not discount_code_obj:
+            raise HTTPException(status_code=400, detail="Invalid or inactive discount code.")
+        if discount_code_obj.theater_id and show_theater_id and discount_code_obj.theater_id != show_theater_id:
+            raise HTTPException(status_code=400, detail="Discount code is not valid for this theater.")
+        if discount_code_obj.discount_percent:
+            discount_amount = round(ticket_amount * (discount_code_obj.discount_percent / 100.0), 2)
+            if discount_code_obj.max_discount is not None:
+                discount_amount = min(discount_amount, discount_code_obj.max_discount)
+        elif discount_code_obj.discount_amount:
+            discount_amount = min(discount_code_obj.discount_amount, ticket_amount)
+        discount_code_obj.times_used += 1
+
+    # No online convenience fee for walk-in counter sales
+    total_amount = round(max(0.0, ticket_amount - discount_amount), 2)
+    booking_id = str(uuid.uuid4())
+    reference = _generate_booking_reference(now_utc)
+    qr_token = _generate_qr_token()
+
+    booking = Booking(
+        id=booking_id,
+        reference=reference,
+        user_id=current_staff.id,
+        theater_id=show_theater_id,
+        booking_source="counter",
+        qr_token=qr_token,
+        status=BookingStatus.confirmed,
+        ticket_amount=ticket_amount,
+        convenience_fee=0.0,
+        gst_amount=0.0,
+        discount_code_id=discount_code_obj.id if discount_code_obj else None,
+        discount_amount=discount_amount,
+        total_amount=total_amount,
+        contact_email=str(payload.contact_email) if payload.contact_email else f"walkin.{reference.lower()}@counter.smarttheater.in",
+        contact_mobile=payload.contact_mobile,
+        payment_method=payload.payment_method,
+    )
+    db.add(booking)
+    db.flush()
+
+    for seat_id in seat_ids:
+        price, seat_type, seat_label = seat_price_map[seat_id]
+        db.add(BookingItem(
+            booking_id=booking_id,
+            show_id=show.id,
+            seat_id=seat_id,
+            seat_label=seat_label,
+            seat_type=seat_type,
+            price=price,
+        ))
+    for ss in show_seats:
+        ss.status = ShowSeatStatus.booked
+        ss.booked_by_booking_id = booking_id
+
+    db.add(Payment(
+        booking_id=booking_id,
+        amount=total_amount,
+        status=PaymentStatus.success,
+        razorpay_order_id=f"counter_{uuid.uuid4().hex[:12]}",
+        razorpay_payment_id=f"{payload.payment_method}_{uuid.uuid4().hex[:12]}",
+        signature_verified=True,
+        is_simulated=False,
+    ))
+
+    record_activity(
+        db,
+        actor=current_staff,
+        action="booking.counter_created",
+        entity_type="booking",
+        entity_id=booking_id,
+        summary=f"Counter sale {reference} ({len(seat_ids)} seats, ₹{total_amount:.2f}) for {payload.customer_name}",
+        details={"booking_source": "counter", "payment_method": payload.payment_method, "seats": [seat_map[s].seat_label for s in seat_ids]},
+    )
+    db.commit()
+    db.refresh(booking)
+    return _booking_to_response(booking, db)
+
+
+@staff_admin_router.post("/admin/tickets/validate-qr", response_model=QRValidateResponse)
+def validate_qr_ticket(
+    payload: QRValidateRequest,
+    current_staff: User = Depends(require_ticket_validator),
+    db: Session = Depends(get_db),
+):
+    """Validate and optionally check in a digital ticket by QR payload, qr_token, or booking reference."""
+    raw = payload.token.strip()
+    candidate_tokens = {raw}
+    if "|" in raw:
+        parts = [p.strip() for p in raw.split("|") if p.strip()]
+        candidate_tokens.update(parts)
+
+    booking = (
+        db.query(Booking)
+        .options(joinedload(Booking.items), joinedload(Booking.user))
+        .filter(
+            or_(
+                Booking.qr_token.in_(candidate_tokens),
+                Booking.reference.in_(candidate_tokens),
+                Booking.id.in_(candidate_tokens),
+            )
+        )
+        .with_for_update(of=Booking)
+        .first()
+    )
+    if not booking:
+        return QRValidateResponse(valid=False, message="No ticket found matching that QR code or booking reference.")
+
+    assert_theater_access(current_staff, booking.theater_id)
+    resp = _booking_to_response(booking, db)
+    seat_labels = [item.seat_label for item in booking.items]
+
+    if booking.status != BookingStatus.confirmed:
+        return QRValidateResponse(
+            valid=False,
+            message=f"Ticket is not valid for entry (status: {booking.status.value}).",
+            booking_id=booking.id,
+            reference=booking.reference,
+            qr_token=booking.qr_token,
+            booking_source=booking.booking_source,
+            status=booking.status.value,
+            movie_title=resp.movie_title,
+            theater_name=resp.theater_name,
+            screen_number=resp.screen_number,
+            show_datetime=resp.show_datetime,
+            seats=seat_labels,
+            total_amount=booking.total_amount,
+            customer_name=resp.customer_name,
+            checked_in_at=booking.checked_in_at,
+        )
+
+    if booking.checked_in_at is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "TICKET_ALREADY_USED",
+                "message": f"Duplicate entry blocked: ticket {booking.reference} was already scanned at {booking.checked_in_at.isoformat()}.",
+                "reference": booking.reference,
+                "checked_in_at": booking.checked_in_at.isoformat(),
+                "seats": seat_labels,
+            },
+        )
+
+    if payload.check_in:
+        booking.checked_in_at = datetime.now(timezone.utc)
+        booking.checked_in_by = current_staff.id
+        record_activity(
+            db,
+            actor=current_staff,
+            action="ticket.qr_checked_in",
+            entity_type="booking",
+            entity_id=booking.id,
+            summary=f"Validated & checked in ticket {booking.reference} ({', '.join(seat_labels)})",
+        )
+        db.commit()
+        db.refresh(booking)
+
+    return QRValidateResponse(
+        valid=True,
+        already_used=False,
+        message="Ticket verified and checked in!" if payload.check_in else "Ticket is valid and unused.",
+        booking_id=booking.id,
+        reference=booking.reference,
+        qr_token=booking.qr_token,
+        booking_source=booking.booking_source,
+        status=booking.status.value,
+        movie_title=resp.movie_title,
+        theater_name=resp.theater_name,
+        screen_number=resp.screen_number,
+        show_datetime=resp.show_datetime,
+        seats=seat_labels,
+        total_amount=booking.total_amount,
+        customer_name=resp.customer_name,
+        checked_in_at=booking.checked_in_at,
+    )
+
+
 @staff_admin_router.get("/admin/payments", response_model=List[AdminPaymentResponse])
 def list_all_payments_for_staff_or_admin(
     response: Response,
     status_filter: Optional[str] = Query(None, alias="status"),
+    theater_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_staff: User = Depends(require_staff),
+    current_staff: User = Depends(require_booking_staff),
     db: Session = Depends(get_db),
 ):
-    """Administrator & Support Staff: list payment records with Razorpay order/payment IDs and booking metadata."""
+    """Super Admin / Theater Admin / Manager / Staff: tenant-isolated payment records."""
+    scoped_theater_id = get_scoped_theater_id(current_staff, theater_id)
     q = (
         db.query(Payment)
         .join(Booking, Booking.id == Payment.booking_id)
@@ -1173,6 +1789,8 @@ def list_all_payments_for_staff_or_admin(
         )
         .order_by(Payment.created_at.desc())
     )
+    if scoped_theater_id:
+        q = q.filter(Booking.theater_id == scoped_theater_id)
     if status_filter:
         try:
             validated_ps = PaymentStatus(status_filter)

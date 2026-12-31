@@ -32,6 +32,7 @@ class DiscountCode(Base):
     __tablename__ = "discount_codes"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
     code = Column(String(50), unique=True, nullable=False, index=True)
     description = Column(String(255), nullable=True)
     discount_percent = Column(Float, nullable=True)
@@ -54,6 +55,11 @@ class Booking(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     reference = Column(String(30), unique=True, nullable=False, index=True)
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
+    booking_source = Column(String(20), nullable=False, default="online")  # online | counter
+    qr_token = Column(String(80), unique=True, nullable=True, index=True)
+    checked_in_at = Column(DateTime(timezone=True), nullable=True)
+    checked_in_by = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     status = Column(
         SAEnum(BookingStatus, name="booking_status", values_callable=lambda obj: [e.value for e in obj]),
         nullable=False,
@@ -82,7 +88,7 @@ class Booking(Base):
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
 
     # Relationships
-    user = relationship("User", back_populates="bookings")
+    user = relationship("User", back_populates="bookings", foreign_keys=[user_id])
     discount_code = relationship("DiscountCode", back_populates="bookings")
     items = relationship("BookingItem", back_populates="booking", cascade="all, delete-orphan")
     payment = relationship("Payment", back_populates="booking", uselist=False, cascade="all, delete-orphan")

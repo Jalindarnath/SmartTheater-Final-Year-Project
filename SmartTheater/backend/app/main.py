@@ -22,12 +22,14 @@ from app.api.routes import (
     payments,
     refunds,
     shows,
+    super_admin,
+    theater_ops,
     theaters,
 )
 from app.core.config import settings, validate_production_settings
 from app.db.base import Base  # noqa – imports all models so metadata is populated
 from app.db.session import SessionLocal, engine
-from app.services import seat_lock_service
+from app.services import lifecycle_service, seat_lock_service
 from app.tickets import classifier as ticket_classifier
 from app.tickets import routes as ticket_routes
 from app.tickets import service as ticket_service
@@ -71,6 +73,9 @@ async def _seat_lock_reconciliation_loop(stop_event: asyncio.Event) -> None:
             sweep_res = ticket_service.sweep_tickets_sla_and_autoclose(db)
             if sweep_res["sla_breached"] or sweep_res["auto_closed"]:
                 logger.info("Ticket sweep: %s", sweep_res)
+            lc_res = lifecycle_service.sweep_show_lifecycle(db)
+            if lc_res["activated"] or lc_res["completed"]:
+                logger.info("Show lifecycle sweep: %s", lc_res)
         except Exception as exc:
             logger.warning("Background reconciliation sweep failed: %s", exc)
         finally:
@@ -140,6 +145,9 @@ app.include_router(admin_operations.router, prefix="/api")
 app.include_router(movies.router, prefix="/api")
 app.include_router(theaters.router, prefix="/api")
 app.include_router(theaters.admin_router, prefix="/api")
+app.include_router(theater_ops.public_router, prefix="/api")
+app.include_router(theater_ops.admin_router, prefix="/api")
+app.include_router(super_admin.router, prefix="/api")
 app.include_router(shows.router, prefix="/api")
 app.include_router(bookings.router, prefix="/api")
 app.include_router(bookings.staff_admin_router, prefix="/api")

@@ -6,13 +6,20 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import get_current_user, require_staff
+from app.api.dependencies import (
+    assert_theater_access,
+    get_current_user,
+    get_scoped_theater_id,
+    is_theater_scoped,
+    require_staff,
+)
 from app.db.session import get_db
 from app.models.booking import Booking, PaymentStatus, RefundRequest, RefundStatus
 from app.models.user import User
 from app.schemas import RefundDecisionRequest, RefundRequestResponse
 from app.services import email_service, payment_service
 from app.services.activity_service import record_activity
+from app.services.notification_service import notify_user
 from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/refund-requests", tags=["Refunds"])
@@ -52,15 +59,19 @@ def list_refund_requests(
     current_staff: User = Depends(require_staff),
     db: Session = Depends(get_db),
 ):
-    """Support Staff / Administrator: list refund requests with optional status filter."""
+    """Support Staff / Theater Operator / Super Admin: tenant-isolated refund queue."""
     q = (
         db.query(RefundRequest)
+        .join(Booking, Booking.id == RefundRequest.booking_id)
         .options(
             joinedload(RefundRequest.booking).joinedload(Booking.user),
             joinedload(RefundRequest.booking).joinedload(Booking.payment),
         )
         .order_by(RefundRequest.created_at.desc())
     )
+    if is_theater_scoped(current_staff):
+        scoped_tid = get_scoped_theater_id(current_staff)
+        q = q.filter(Booking.theater_id == scoped_tid)
     if status_filter:
         try:
             validated_status = RefundStatus(status_filter)
@@ -127,6 +138,8 @@ def review_refund_request(
     )
     if not refund_req:
         raise HTTPException(status_code=404, detail="Refund request not found.")
+    if is_theater_scoped(current_staff):
+        assert_theater_access(current_staff, refund_req.booking.theater_id if refund_req.booking else None)
     if refund_req.status != RefundStatus.pending:
         raise HTTPException(
             status_code=409,
@@ -187,7 +200,20 @@ def review_refund_request(
         entity_id=refund_req.id,
         summary=f"{payload.action.title()}d refund of ₹{refund_req.amount:.2f} for {booking.reference if booking else refund_req.booking_id}",
         details={"booking_id": refund_req.booking_id, "amount": refund_req.amount, "note": payload.note},
+        theater_id=booking.theater_id if booking else None,
     )
+    if booking and booking.user_id:
+        notify_user(
+            db,
+            user_id=booking.user_id,
+            theater_id=booking.theater_id,
+            category="refund",
+            title=f"Refund {payload.action.title()}d ({booking.reference})",
+            message=(
+                f"Your refund request of ₹{refund_req.amount:.2f} for {booking.reference} has been {payload.action}d."
+            ),
+            link="/my-bookings",
+        )
     db.commit()
     db.refresh(refund_req)
 

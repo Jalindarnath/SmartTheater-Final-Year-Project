@@ -39,6 +39,9 @@ class TokenUserPayload(BaseModel):
     full_name: str
     email: str
     role: str
+    theater_id: Optional[str] = None
+    theater_name: Optional[str] = None
+    theater_slug: Optional[str] = None
 
 
 class TokenResponse(BaseModel):
@@ -48,6 +51,9 @@ class TokenResponse(BaseModel):
     full_name: str
     email: str
     role: str
+    theater_id: Optional[str] = None
+    theater_name: Optional[str] = None
+    theater_slug: Optional[str] = None
     user: TokenUserPayload
 
 
@@ -57,6 +63,7 @@ class UserResponse(BaseModel):
     email: str
     mobile: Optional[str]
     role: str
+    theater_id: Optional[str] = None
     is_active: bool
     created_at: datetime
 
@@ -98,6 +105,7 @@ class StaffCreateRequest(BaseModel):
     mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
     password: str = Field(..., min_length=8)
     role: str = Field("Support Staff")
+    theater_id: Optional[str] = None
 
 
 class StaffUpdateRequest(BaseModel):
@@ -106,6 +114,7 @@ class StaffUpdateRequest(BaseModel):
     password: Optional[str] = Field(None, min_length=8)
     is_active: Optional[bool] = None
     role: Optional[str] = None
+    theater_id: Optional[str] = None
 
 
 class AdminCustomerResponse(BaseModel):
@@ -120,6 +129,8 @@ class AdminCustomerResponse(BaseModel):
     total_spent: float = 0.0
     tickets_count: int = 0
     last_booking_at: Optional[datetime] = None
+    is_repeat_customer: bool = False
+    favorite_genre: Optional[str] = None
 
 
 class CustomerUpdateRequest(BaseModel):
@@ -134,11 +145,13 @@ class CustomerUpdateRequest(BaseModel):
 
 class MovieResponse(BaseModel):
     id: str
+    theater_id: Optional[str] = None
     title: str
     description: Optional[str]
     genre: Optional[str]
     language: str
     duration_minutes: int
+    release_date: Optional[str] = None
     rating: Optional[float]
     rating_count: Optional[int]
     certification: Optional[str]
@@ -146,7 +159,9 @@ class MovieResponse(BaseModel):
     cast: Optional[str]
     format: Optional[str]
     poster_url: Optional[str]
+    banner_url: Optional[str] = None
     trailer_url: Optional[str]
+    showing_status: str = "now_showing"
     is_active: bool
     critics_choice: bool
 
@@ -163,6 +178,7 @@ class MovieCreateRequest(BaseModel):
     genre: Optional[str] = None
     language: str = Field("English", min_length=2, max_length=50)
     duration_minutes: int = Field(..., gt=0, le=600)
+    release_date: Optional[str] = None
     rating: Optional[float] = Field(None, ge=0.0, le=10.0)
     rating_count: Optional[int] = Field(0, ge=0)
     certification: Optional[str] = None
@@ -170,9 +186,12 @@ class MovieCreateRequest(BaseModel):
     cast: Optional[str] = None
     format: Optional[str] = None
     poster_url: Optional[str] = None
+    banner_url: Optional[str] = None
     trailer_url: Optional[str] = None
+    showing_status: str = Field("now_showing", pattern=r"^(now_showing|upcoming)$")
     is_active: bool = True
     critics_choice: bool = False
+    theater_id: Optional[str] = None
 
 
 class MovieUpdateRequest(BaseModel):
@@ -181,6 +200,7 @@ class MovieUpdateRequest(BaseModel):
     genre: Optional[str] = None
     language: Optional[str] = None
     duration_minutes: Optional[int] = Field(None, gt=0, le=600)
+    release_date: Optional[str] = None
     rating: Optional[float] = Field(None, ge=0.0, le=10.0)
     rating_count: Optional[int] = Field(None, ge=0)
     certification: Optional[str] = None
@@ -188,7 +208,9 @@ class MovieUpdateRequest(BaseModel):
     cast: Optional[str] = None
     format: Optional[str] = None
     poster_url: Optional[str] = None
+    banner_url: Optional[str] = None
     trailer_url: Optional[str] = None
+    showing_status: Optional[str] = Field(None, pattern=r"^(now_showing|upcoming)$")
     is_active: Optional[bool] = None
     critics_choice: Optional[bool] = None
 
@@ -200,9 +222,21 @@ class MovieUpdateRequest(BaseModel):
 class TheaterResponse(BaseModel):
     id: str
     name: str
+    slug: Optional[str] = None
     location: str
     city: str = "Nashik"
-    distance_km: Optional[float]
+    distance_km: Optional[float] = None
+    logo_url: Optional[str] = None
+    banner_url: Optional[str] = None
+    description: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_email: Optional[str] = None
+    website_url: Optional[str] = None
+    facilities: Optional[List[str]] = None
+    operating_hours: Optional[str] = None
+    brand_color: Optional[str] = None
+    status: str = "Active"
+    is_active: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -220,26 +254,69 @@ class ScreenResponse(BaseModel):
 
 class TheaterCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=200)
+    slug: Optional[str] = Field(None, max_length=160)
     location: str = Field(..., min_length=2, max_length=200)
     city: str = Field("Nashik", min_length=2, max_length=100)
     distance_km: Optional[float] = Field(None, ge=0.0)
+    logo_url: Optional[str] = None
+    banner_url: Optional[str] = None
+    description: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_email: Optional[str] = None
+    website_url: Optional[str] = None
+    facilities: Optional[List[str]] = None
+    operating_hours: Optional[str] = None
+    brand_color: Optional[str] = None
 
 
 class TheaterUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=200)
+    slug: Optional[str] = Field(None, max_length=160)
     location: Optional[str] = Field(None, min_length=2, max_length=200)
     city: Optional[str] = Field(None, min_length=2, max_length=100)
     distance_km: Optional[float] = Field(None, ge=0.0)
+    logo_url: Optional[str] = None
+    banner_url: Optional[str] = None
+    description: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_email: Optional[str] = None
+    website_url: Optional[str] = None
+    facilities: Optional[List[str]] = None
+    operating_hours: Optional[str] = None
+    brand_color: Optional[str] = None
     is_active: Optional[bool] = None
 
 
+class TheaterStatusUpdateRequest(BaseModel):
+    status: str = Field(..., pattern=r"^(Active|Pending|Suspended)$")
+    is_active: Optional[bool] = None
+
+
+class TheaterRegisterRequest(BaseModel):
+    theater_name: str = Field(..., min_length=2, max_length=200)
+    location: str = Field(..., min_length=2, max_length=200)
+    city: str = Field("Nashik", min_length=2, max_length=100)
+    contact_phone: Optional[str] = None
+    contact_email: Optional[EmailStr] = None
+    description: Optional[str] = None
+    website_url: Optional[str] = None
+    operating_hours: Optional[str] = None
+    facilities: Optional[List[str]] = None
+    brand_color: Optional[str] = "#00d4ff"
+    owner_name: str = Field(..., min_length=2, max_length=120)
+    owner_email: EmailStr
+    owner_mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    owner_password: str = Field(..., min_length=8)
+
+
 class ScreenCreateRequest(BaseModel):
-    theater_id: str
+    theater_id: Optional[str] = None
     screen_number: int = Field(..., ge=1)
     screen_format: Optional[str] = "2D"
     total_rows: int = Field(8, ge=1, le=20)
     total_cols: int = Field(10, ge=1, le=30)
     premium_rows: List[str] = Field(default_factory=lambda: ["F", "G", "H", "J", "K"])
+    recliner_rows: List[str] = Field(default_factory=list)
 
 
 class ScreenUpdateRequest(BaseModel):
@@ -253,9 +330,15 @@ class ShowCreateRequest(BaseModel):
     show_datetime: datetime
     standard_price: float = Field(220.0, gt=0)
     premium_price: float = Field(320.0, gt=0)
+    platinum_price: float = Field(450.0, gt=0)
+    weekend_multiplier: float = Field(1.0, ge=0.5, le=5.0)
     convenience_fee: float = Field(40.0, ge=0)
     gst_rate: float = Field(0.18, ge=0, le=1)
     cancellation_cutoff_hours: int = Field(2, ge=0)
+    buffer_minutes: int = Field(15, ge=0, le=180)
+    booking_open_at: Optional[datetime] = None
+    booking_close_at: Optional[datetime] = None
+    show_status: str = Field("Active", pattern=r"^(Scheduled|Active|Cancelled|Completed)$")
     language: Optional[str] = None
 
 
@@ -263,9 +346,15 @@ class ShowUpdateRequest(BaseModel):
     show_datetime: Optional[datetime] = None
     standard_price: Optional[float] = Field(None, gt=0)
     premium_price: Optional[float] = Field(None, gt=0)
+    platinum_price: Optional[float] = Field(None, gt=0)
+    weekend_multiplier: Optional[float] = Field(None, ge=0.5, le=5.0)
     convenience_fee: Optional[float] = Field(None, ge=0)
     gst_rate: Optional[float] = Field(None, ge=0, le=1)
     cancellation_cutoff_hours: Optional[int] = Field(None, ge=0)
+    buffer_minutes: Optional[int] = Field(None, ge=0, le=180)
+    booking_open_at: Optional[datetime] = None
+    booking_close_at: Optional[datetime] = None
+    show_status: Optional[str] = Field(None, pattern=r"^(Scheduled|Active|Cancelled|Completed)$")
     is_active: Optional[bool] = None
     language: Optional[str] = None
 
@@ -281,6 +370,7 @@ class DiscountCodeCreateRequest(BaseModel):
     valid_until: Optional[datetime] = None
     usage_limit: Optional[int] = Field(None, ge=1)
     is_active: bool = True
+    theater_id: Optional[str] = None
 
 
 class DiscountCodeUpdateRequest(BaseModel):
@@ -297,6 +387,7 @@ class DiscountCodeUpdateRequest(BaseModel):
 
 class DiscountCodeResponse(BaseModel):
     id: str
+    theater_id: Optional[str] = None
     code: str
     description: Optional[str]
     discount_percent: Optional[float]
@@ -321,9 +412,15 @@ class ShowResponse(BaseModel):
     show_datetime: datetime
     standard_price: float
     premium_price: float
+    platinum_price: float = 450.0
+    weekend_multiplier: float = 1.0
     convenience_fee: float
     gst_rate: float
     cancellation_cutoff_hours: int
+    buffer_minutes: int = 15
+    booking_open_at: Optional[datetime] = None
+    booking_close_at: Optional[datetime] = None
+    show_status: str = "Active"
     language: Optional[str]
     is_active: bool = True
     screen: ScreenResponse
@@ -483,6 +580,10 @@ class BookingResponse(BaseModel):
     id: str
     reference: str
     user_id: Optional[str] = None
+    theater_id: Optional[str] = None
+    booking_source: str = "online"
+    qr_token: Optional[str] = None
+    checked_in_at: Optional[datetime] = None
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None
     status: str
@@ -499,6 +600,7 @@ class BookingResponse(BaseModel):
     movie_title: Optional[str] = None
     show_datetime: Optional[datetime] = None
     theater_name: Optional[str] = None
+    theater_slug: Optional[str] = None
     screen_number: Optional[int] = None
     cancellation_cutoff_hours: Optional[int] = None
     payment: Optional[PaymentSummaryResponse] = None
@@ -506,6 +608,40 @@ class BookingResponse(BaseModel):
     cancellation_message: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+
+class CounterBookingCreateRequest(BaseModel):
+    show_id: str
+    seat_ids: List[str] = Field(..., min_length=1, max_length=10)
+    customer_name: str = Field(..., min_length=2, max_length=120)
+    contact_email: Optional[EmailStr] = None
+    contact_mobile: Optional[str] = Field(None, pattern=r'^\+?\d{7,15}$')
+    payment_method: str = Field("cash", pattern=r"^(cash|card|upi)$")
+    discount_code: Optional[str] = None
+
+
+class QRValidateRequest(BaseModel):
+    token: str = Field(..., min_length=3, max_length=200)
+    check_in: bool = True
+
+
+class QRValidateResponse(BaseModel):
+    valid: bool
+    already_used: bool = False
+    message: str
+    booking_id: Optional[str] = None
+    reference: Optional[str] = None
+    qr_token: Optional[str] = None
+    booking_source: Optional[str] = None
+    status: Optional[str] = None
+    movie_title: Optional[str] = None
+    theater_name: Optional[str] = None
+    screen_number: Optional[int] = None
+    show_datetime: Optional[datetime] = None
+    seats: List[str] = []
+    total_amount: Optional[float] = None
+    customer_name: Optional[str] = None
+    checked_in_at: Optional[datetime] = None
 
 
 class PaymentSimulateRequest(BaseModel):
@@ -540,9 +676,14 @@ class PaymentVerifyRequest(BaseModel):
 class ETicketResponse(BaseModel):
     booking_id: str
     reference: str
+    qr_token: Optional[str] = None
+    booking_source: str = "online"
+    checked_in_at: Optional[datetime] = None
     status: str
     movie_title: Optional[str] = None
     theater_name: Optional[str] = None
+    theater_address: Optional[str] = None
+    theater_slug: Optional[str] = None
     screen_number: Optional[int] = None
     show_datetime: Optional[datetime] = None
     seats: List[str] = []
@@ -642,6 +783,7 @@ class TicketResponse(BaseModel):
     subject: str
     description: str
     masked_text: Optional[str] = None
+    theater_id: Optional[str] = None
     booking_id: Optional[str] = None
     related_booking_ref: Optional[str]
     customer_name: Optional[str]
@@ -717,9 +859,20 @@ class TicketUpdateRequest(BaseModel):
 
 class AdminAnalyticsResponse(BaseModel):
     total_bookings: int
+    tickets_sold: int = 0
+    gross_booking_value: float = 0.0
+    collected_payments: float = 0.0
+    refunds_total: float = 0.0
     net_revenue: float
     average_occupancy: float
     revpas: float = 0.0
+    today_shows: int = 0
+    today_bookings: int = 0
+    today_tickets_sold: int = 0
+    today_collection: float = 0.0
+    online_vs_counter: dict = {}
+    screen_occupancy: List[dict] = []
+    recent_bookings: List[dict] = []
     open_support_tickets: int
     high_priority_tickets: int
     escalated_tickets: int = 0

@@ -18,11 +18,13 @@ class Movie(Base):
     __tablename__ = "movies"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(200), nullable=False, index=True)
     description = Column(Text, nullable=True)
     genre = Column(String(100), nullable=True)           # e.g., "Sci-fi, Adventure"
     language = Column(String(50), nullable=False, default="English")
     duration_minutes = Column(Integer, nullable=False)   # runtime in minutes
+    release_date = Column(String(20), nullable=True)     # ISO date YYYY-MM-DD
     rating = Column(Float, nullable=True)                # audience rating out of 10
     rating_count = Column(Integer, nullable=True, default=0)
     certification = Column(String(20), nullable=True)    # e.g., "U/A 13+"
@@ -30,7 +32,9 @@ class Movie(Base):
     cast = Column(String(500), nullable=True)            # comma-separated lead actors
     format = Column(String(50), nullable=True)           # IMAX 2D | Dolby Atmos | 2D
     poster_url = Column(String(500), nullable=True)      # relative path or URL
+    banner_url = Column(String(500), nullable=True)      # wide cover banner URL
     trailer_url = Column(String(500), nullable=True)
+    showing_status = Column(String(30), nullable=False, default="now_showing")  # now_showing | upcoming
     is_active = Column(Boolean, default=True)
     critics_choice = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

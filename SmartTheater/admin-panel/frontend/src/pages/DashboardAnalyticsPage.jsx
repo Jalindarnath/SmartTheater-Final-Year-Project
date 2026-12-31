@@ -24,6 +24,7 @@ function downloadBlob(blob, filename) {
 
 export default function DashboardAnalyticsPage() {
   const [days, setDays] = useState(7);
+  const [preset, setPreset] = useState('7d');
   const [data, setData] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [rulesData, setRulesData] = useState(null);
@@ -34,12 +35,28 @@ export default function DashboardAnalyticsPage() {
   const [statusMsg, setStatusMsg] = useState('');
   const [busyAction, setBusyAction] = useState(false);
 
+  const buildRangeParams = useCallback(() => {
+    const today = new Date();
+    const fmt = (dt) => dt.toISOString().slice(0, 10);
+    if (preset === 'today') {
+      const d = fmt(today);
+      return { start_date: d, end_date: d };
+    }
+    if (preset === 'yesterday') {
+      const y = new Date(today.getTime() - 86400000);
+      const d = fmt(y);
+      return { start_date: d, end_date: d };
+    }
+    return { days };
+  }, [days, preset]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
     try {
+      const rangeParams = buildRangeParams();
       const [analyticsRes, modelRes, rulesRes] = await Promise.all([
-        adminApi.getAnalytics({ days }),
+        adminApi.getAnalytics(rangeParams),
         adminApi.getModelMetrics().catch(() => null),
         adminApi.getRules().catch(() => null),
       ]);
@@ -54,7 +71,7 @@ export default function DashboardAnalyticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [days]);
+  }, [buildRangeParams]);
 
   useEffect(() => {
     loadAll();
@@ -62,8 +79,8 @@ export default function DashboardAnalyticsPage() {
 
   const handleExportCsv = async () => {
     try {
-      const blob = await adminApi.exportAnalyticsCsv({ days });
-      downloadBlob(blob, `smarttheater_analytics_${days}d.csv`);
+      const blob = await adminApi.exportAnalyticsCsv(buildRangeParams());
+      downloadBlob(blob, `smarttheater_analytics_${preset}.csv`);
     } catch (err) {
       setErrorMsg(err.message || 'CSV export failed.');
     }
@@ -137,15 +154,21 @@ export default function DashboardAnalyticsPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {[7, 14, 30, 90].map((d) => (
+          {[
+            { key: 'today', label: 'Today', d: 1 },
+            { key: 'yesterday', label: 'Yesterday', d: 1 },
+            { key: '7d', label: 'Last 7d', d: 7 },
+            { key: '30d', label: 'Last 30d', d: 30 },
+            { key: '90d', label: 'Last 90d', d: 90 },
+          ].map((p) => (
             <button
-              key={d}
+              key={p.key}
               type="button"
-              onClick={() => setDays(d)}
-              className={days === d ? 'btn-navy' : 'btn-outline'}
+              onClick={() => { setPreset(p.key); setDays(p.d); }}
+              className={preset === p.key ? 'btn-navy' : 'btn-outline'}
               style={{ padding: '7px 12px', fontSize: '0.8rem' }}
             >
-              Last {d}d
+              {p.label}
             </button>
           ))}
           <button type="button" onClick={handleExportCsv} className="btn-outline" style={{ padding: '7px 12px', fontSize: '0.8rem' }}>
@@ -186,9 +209,30 @@ export default function DashboardAnalyticsPage() {
               <div style={{ fontSize: '1.8rem', fontWeight: 800, marginTop: '4px' }}>{data.total_bookings}</div>
             </div>
             <div className="card" style={{ padding: '18px 20px' }}>
-              <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--teal-primary)' }}>NET TICKET REVENUE</div>
+              <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--teal-primary)' }}>NET COLLECTION</div>
               <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--teal-primary)', marginTop: '4px' }}>
                 {formatINR(data.net_revenue)}
+              </div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                Gross {formatINR(data.gross_booking_value || 0)} · Refunds {formatINR(data.refunds_total || 0)}
+              </div>
+            </div>
+            <div className="card" style={{ padding: '18px 20px' }}>
+              <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-dim)' }}>TODAY&apos;S BOX OFFICE</div>
+              <div style={{ fontSize: '1.55rem', fontWeight: 800, marginTop: '4px' }}>
+                {formatINR(data.today_collection || 0)}
+              </div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                {data.today_shows || 0} shows · {data.today_tickets_sold || 0} tickets sold
+              </div>
+            </div>
+            <div className="card" style={{ padding: '18px 20px' }}>
+              <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-dim)' }}>ONLINE VS COUNTER</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '6px' }}>
+                {data.online_vs_counter?.online_bookings || 0} / {data.online_vs_counter?.counter_bookings || 0}
+              </div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                Online {formatINR(data.online_vs_counter?.online_revenue || 0)} · Counter {formatINR(data.online_vs_counter?.counter_revenue || 0)}
               </div>
             </div>
             <div className="card" style={{ padding: '18px 20px' }}>

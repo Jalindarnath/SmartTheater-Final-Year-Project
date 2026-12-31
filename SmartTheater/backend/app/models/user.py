@@ -17,6 +17,24 @@ class UserRole(str, enum.Enum):
     customer = "Customer"
     support_staff = "Support Staff"
     admin = "Administrator"
+    super_admin = "Super Admin"
+    theater_admin = "Theater Admin"
+    theater_manager = "Theater Manager"
+    booking_staff = "Booking Staff"
+    ticket_validator = "Ticket Validator"
+
+
+THEATER_SCOPED_ROLES = {
+    UserRole.theater_admin,
+    UserRole.theater_manager,
+    UserRole.booking_staff,
+    UserRole.ticket_validator,
+}
+
+SUPER_ADMIN_ROLES = {
+    UserRole.admin,
+    UserRole.super_admin,
+}
 
 
 class User(Base):
@@ -32,6 +50,7 @@ class User(Base):
         nullable=False,
         default=UserRole.customer,
     )
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
     failed_login_attempts = Column(Integer, nullable=False, default=0)
     locked_until = Column(DateTime(timezone=True), nullable=True)
@@ -45,7 +64,13 @@ class User(Base):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
-    bookings = relationship("Booking", back_populates="user", lazy="dynamic")
+    bookings = relationship(
+        "Booking",
+        back_populates="user",
+        lazy="dynamic",
+        foreign_keys="Booking.user_id",
+    )
+    theater = relationship("Theater", foreign_keys=[theater_id])
     support_tickets = relationship(
         "SupportTicket",
         back_populates="customer",

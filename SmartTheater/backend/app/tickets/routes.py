@@ -18,7 +18,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocke
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import get_current_user, get_optional_user, require_admin, require_staff
+from app.api.dependencies import (
+    assert_theater_access,
+    get_current_user,
+    get_optional_user,
+    get_scoped_theater_id,
+    is_theater_scoped,
+    require_admin,
+    require_staff,
+)
 from app.core.config import settings
 from app.core.security import decode_access_token
 from app.db.session import get_db
@@ -82,6 +90,7 @@ def _ticket_to_full_response(
         subject=ticket.subject,
         description=ticket.description,
         masked_text=ticket.masked_text,
+        theater_id=ticket.theater_id,
         booking_id=ticket.booking_id,
         related_booking_ref=ticket.related_booking_ref,
         customer_name=ticket.customer_name,
@@ -241,6 +250,9 @@ def list_all_tickets_staff(
 ):
     """Staff/Admin: view all tickets sorted P1-CRITICAL first, then shortest SLA remaining."""
     q = db.query(SupportTicket).options(joinedload(SupportTicket.activities))
+    if is_theater_scoped(current_user):
+        scoped_tid = get_scoped_theater_id(current_user)
+        q = q.filter(SupportTicket.theater_id == scoped_tid)
 
     if status_filter:
         try:
@@ -323,6 +335,8 @@ def get_ticket_detail(
     ticket = _get_ticket_or_404(db, ticket_id)
     if current_user.role == UserRole.customer and ticket.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied.")
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     return _ticket_to_full_response(ticket, db)
 
 
@@ -334,6 +348,8 @@ def take_ticket(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     ticket.assigned_staff_id = current_user.id
     updated = transition_ticket_status(
         db,
@@ -353,6 +369,8 @@ def acknowledge_escalated_ticket(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     db.query(StaffNotification).filter(StaffNotification.ticket_id == ticket.id).update({"is_read": True})
     ticket.assigned_staff_id = current_user.id
     updated = transition_ticket_status(
@@ -373,6 +391,8 @@ def resolve_ticket(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     updated = transition_ticket_status(
         db,
         ticket,
@@ -392,6 +412,8 @@ def close_ticket(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     updated = transition_ticket_status(
         db,
         ticket,
@@ -410,6 +432,8 @@ def reopen_ticket(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     updated = transition_ticket_status(
         db,
         ticket,
@@ -428,6 +452,8 @@ def assign_ticket_category(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     updated = apply_category_correction(
         db,
         ticket,
@@ -448,6 +474,8 @@ def correct_ticket_category(
     db: Session = Depends(get_db),
 ):
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
     updated = apply_category_correction(
         db,
         ticket,
@@ -469,6 +497,8 @@ def update_ticket_compat(
 ):
     """Backward-compatible staff update endpoint delegating to strict Phase B5 state machine & FeedbackLog."""
     ticket = _get_ticket_or_404(db, ticket_id)
+    if is_theater_scoped(current_user):
+        assert_theater_access(current_user, ticket.theater_id)
 
     if payload.confirmed_category is not None:
         ticket = apply_category_correction(

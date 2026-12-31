@@ -24,3 +24,10 @@ from app.models.support_ticket import (  # noqa: F401
     TicketCategory, TicketPriority, TicketStatus, TicketSentiment,
 )
 from app.models.activity_log import ActivityLog  # noqa: F401
+from app.models.theater_ops import (  # noqa: F401
+    TheaterPolicy,
+    TheaterBlackout,
+    UserNotification,
+    TheaterAnnouncement,
+    MovieReview,
+)

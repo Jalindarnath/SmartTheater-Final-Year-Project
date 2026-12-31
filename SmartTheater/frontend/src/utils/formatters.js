@@ -6,6 +6,11 @@ export const ROLES = {
   CUSTOMER: 'Customer',
   SUPPORT_STAFF: 'Support Staff',
   ADMINISTRATOR: 'Administrator',
+  SUPER_ADMIN: 'Super Admin',
+  THEATER_ADMIN: 'Theater Admin',
+  THEATER_MANAGER: 'Theater Manager',
+  BOOKING_STAFF: 'Booking Staff',
+  TICKET_VALIDATOR: 'Ticket Validator',
 };
 
 export const SEAT_STATES = {

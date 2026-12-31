@@ -21,7 +21,15 @@ from app.core.security import (
 from app.db.session import get_db
 from app.models.booking import Booking, RefundRequest
 from app.models.support_ticket import SupportTicket
-from app.models.user import PasswordResetToken, RevokedToken, User, UserRole
+from app.models.user import (
+    PasswordResetToken,
+    RevokedToken,
+    SUPER_ADMIN_ROLES,
+    THEATER_SCOPED_ROLES,
+    User,
+    UserRole,
+)
+from app.models.theater import Theater
 from app.utils.rate_limit import rate_limit_dependency
 from app.schemas import (
     ChangePasswordRequest,
@@ -51,18 +59,33 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 
 def _build_token_response(user: User) -> TokenResponse:
-    token = create_access_token({"sub": user.id, "role": user.role.value, "tv": int(user.token_version or 1)})
+    theater = getattr(user, "theater", None)
+    theater_id = user.theater_id
+    theater_name = theater.name if theater else None
+    theater_slug = theater.slug if theater else None
+    token = create_access_token({
+        "sub": user.id,
+        "role": user.role.value,
+        "theater_id": theater_id,
+        "tv": int(user.token_version or 1),
+    })
     return TokenResponse(
         access_token=token,
         user_id=user.id,
         full_name=user.full_name,
         email=user.email,
         role=user.role.value,
+        theater_id=theater_id,
+        theater_name=theater_name,
+        theater_slug=theater_slug,
         user=TokenUserPayload(
             user_id=user.id,
             full_name=user.full_name,
             email=user.email,
             role=user.role.value,
+            theater_id=theater_id,
+            theater_name=theater_name,
+            theater_slug=theater_slug,
         ),
     )
 
@@ -88,16 +111,8 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     return _build_token_response(user)
 
 
-@router.post(
-    "/login",
-    response_model=TokenResponse,
-    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
-)
-def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
-    """
-    Authenticate with email and password, receive a JWT.
-    Enforces temporary lockout after 5 consecutive failed logins and upgrades legacy hashes.
-    """
+def _authenticate_user(payload: UserLoginRequest, db: Session) -> User:
+    """Shared credential verification, lockout protection, and legacy hash upgrade."""
     from sqlalchemy import func
     now = datetime.now(timezone.utc)
     normalized_email = str(payload.email).strip().lower()
@@ -132,7 +147,113 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
         user.hashed_password = hash_password(payload.password)
     db.commit()
     db.refresh(user)
+    return user
 
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
+)
+def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
+    """
+    Legacy central login endpoint kept for backwards compatibility and Support Desk.
+    For strict portal isolation, use /auth/customer/login, /auth/theater/login,
+    or /auth/super-admin/login.
+    """
+    user = _authenticate_user(payload, db)
+    return _build_token_response(user)
+
+
+@router.post(
+    "/customer/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
+)
+def customer_login(payload: UserLoginRequest, db: Session = Depends(get_db)):
+    """Dedicated Customer login endpoint. Rejects theater/admin/staff accounts."""
+    user = _authenticate_user(payload, db)
+    if user.role != UserRole.customer:
+        if user.role in THEATER_SCOPED_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This is a Theater account. Please sign in through the Theater Owner Login portal.",
+            )
+        if user.role in SUPER_ADMIN_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This is a Super Admin account. Please sign in through the Super Admin Login portal.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please use your dedicated staff portal to sign in.",
+        )
+    return _build_token_response(user)
+
+
+@router.post(
+    "/theater/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
+)
+def theater_login(payload: UserLoginRequest, db: Session = Depends(get_db)):
+    """
+    Dedicated Theater Owner / Manager / Staff login endpoint.
+    Resolves and embeds the user's unique theater_id from the database (never from client input).
+    """
+    user = _authenticate_user(payload, db)
+    if user.role not in THEATER_SCOPED_ROLES:
+        if user.role == UserRole.customer:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Customer accounts cannot sign in to Theater Login. Please use the Customer Login page.",
+            )
+        if user.role in SUPER_ADMIN_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Super Admin accounts must use the Super Admin Login portal.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{user.role.value}' is not authorized for Theater Login.",
+        )
+    if not user.theater_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No theater is linked to this account. Contact the SmartTheater Super Admin.",
+        )
+    theater = db.query(Theater).filter(Theater.id == user.theater_id).first()
+    if not theater:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The theater linked to this account could not be found.",
+        )
+    if theater.status == "Suspended":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"'{theater.name}' is currently suspended. Contact SmartTheater Super Admin.",
+        )
+    return _build_token_response(user)
+
+
+@router.post(
+    "/super-admin/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_dependency("login", lambda: settings.RATELIMIT_LOGIN_PER_MIN, 60))],
+)
+def super_admin_login(payload: UserLoginRequest, db: Session = Depends(get_db)):
+    """Dedicated Super Admin login endpoint for platform-wide governance."""
+    user = _authenticate_user(payload, db)
+    if user.role not in SUPER_ADMIN_ROLES:
+        if user.role in THEATER_SCOPED_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Theater accounts must use the Theater Login portal.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Admin access required for this login portal.",
+        )
     return _build_token_response(user)
 
 

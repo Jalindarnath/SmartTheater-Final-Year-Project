@@ -392,6 +392,30 @@ export const api = {
     return requestBlob(`/admin/analytics/export${query ? `?${query}` : ''}`);
   },
 
+  // Theater Storefronts & Partner Registration
+  getTheaterStorefront: (slug) => request(`/theaters/slug/${encodeURIComponent(slug)}`),
+  getTheaterAnnouncements: (slug) => request(`/theaters/slug/${encodeURIComponent(slug)}/announcements`),
+  getTheaterPolicy: (theaterId) => request(`/theaters/${encodeURIComponent(theaterId)}/policy`),
+  registerTheater: (payload) =>
+    request('/theaters/register', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // Receipt, Reschedule, Notifications & Reviews
+  getBookingReceiptHtml: async (bookingId) => {
+    const res = await executeFetch(`/bookings/${encodeURIComponent(bookingId)}/receipt?format=html`, { method: 'GET' }, { rawResponse: true });
+    return res.text();
+  },
+  rescheduleBooking: (bookingId, payload) =>
+    request(`/bookings/${encodeURIComponent(bookingId)}/reschedule`, { method: 'POST', body: JSON.stringify(payload) }),
+  getNotifications: (unreadOnly = false) => {
+    const query = toQueryString({ unread_only: unreadOnly ? 'true' : undefined });
+    return request(`/notifications${query ? `?${query}` : ''}`);
+  },
+  markNotificationRead: (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () => request('/notifications/read-all', { method: 'POST' }),
+  getMovieReviews: (movieId) => request(`/movies/${encodeURIComponent(movieId)}/reviews`),
+  submitMovieReview: (movieId, payload) =>
+    request(`/movies/${encodeURIComponent(movieId)}/reviews`, { method: 'POST', body: JSON.stringify(payload) }),
+
   // Admin Operations CRUD & ML Ops
   createAdminMovie: (payload) => request('/admin/movies', { method: 'POST', body: JSON.stringify(payload) }),
   updateAdminMovie: (movieId, payload) =>

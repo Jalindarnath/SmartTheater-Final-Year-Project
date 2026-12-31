@@ -10,9 +10,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.dependencies import require_admin
+from app.api.dependencies import (
+    assert_theater_access,
+    get_scoped_theater_id,
+    is_super_admin,
+    is_theater_scoped,
+    require_admin,
+    require_super_admin,
+    require_theater_operator,
+)
 from app.db.session import get_db
-from app.models.booking import DiscountCode
+from app.models.booking import Booking, BookingItem, DiscountCode
 from app.models.movie import MOVIE_EMBEDDING_DIM, Movie, MovieEmbedding
 from app.models.theater import Screen, Seat, SeatType, Show, ShowSeat, ShowSeatStatus, Theater
 from app.models.user import User
@@ -39,6 +47,7 @@ from app.schemas import (
 )
 from app.services import embedding_service
 from app.services.activity_service import record_activity
+from app.services.lifecycle_service import assert_no_blackout
 from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/admin", tags=["Admin Operations"])
@@ -85,13 +94,19 @@ def list_admin_movies(
     response: Response,
     is_active: Optional[bool] = Query(None),
     search: Optional[str] = Query(None),
+    theater_id: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    current_admin: User = Depends(require_admin),
+    current_admin: User = Depends(require_theater_operator),
     db: Session = Depends(get_db),
 ):
-    """Administrator: list all movies (including deactivated), searchable and paginated."""
+    """Super Admin / Theater Owner / Manager: list movies (theater-scoped owners see their own + shared catalog)."""
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
     q = db.query(Movie)
+    if is_theater_scoped(current_admin) and scoped_tid:
+        q = q.filter(or_(Movie.theater_id == scoped_tid, Movie.theater_id.is_(None)))
+    elif scoped_tid:
+        q = q.filter(Movie.theater_id == scoped_tid)
     if is_active is not None:
         q = q.filter(Movie.is_active == is_active)
     if search and search.strip():
@@ -113,7 +128,10 @@ def create_movie(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    movie = Movie(id=str(uuid.uuid4()), **payload.model_dump())
+    data = payload.model_dump()
+    if is_theater_scoped(current_admin):
+        data["theater_id"] = get_scoped_theater_id(current_admin, data.get("theater_id"))
+    movie = Movie(id=str(uuid.uuid4()), **data)
     db.add(movie)
     db.flush()
     _regenerate_movie_embedding(db, movie)
@@ -141,6 +159,10 @@ def update_movie(
     movie = db.query(Movie).filter(Movie.id == movie_id).first()
     if not movie:
         raise HTTPException(status_code=404, detail="Movie not found.")
+    if is_theater_scoped(current_admin) and movie.theater_id is not None:
+        assert_theater_access(current_admin, movie.theater_id)
+    if is_theater_scoped(current_admin) and movie.theater_id is None:
+        raise HTTPException(status_code=403, detail="Only Super Admins can edit global platform movies.")
     updates = payload.model_dump(exclude_unset=True)
     for key, val in updates.items():
         setattr(movie, key, val)
@@ -169,6 +191,21 @@ def delete_movie(
     movie = db.query(Movie).filter(Movie.id == movie_id).first()
     if not movie:
         raise HTTPException(status_code=404, detail="Movie not found.")
+    if is_theater_scoped(current_admin):
+        if movie.theater_id is None:
+            raise HTTPException(status_code=403, detail="Only Super Admins can deactivate global platform movies.")
+        assert_theater_access(current_admin, movie.theater_id)
+    has_bookings = (
+        db.query(BookingItem.id)
+        .join(Show, Show.id == BookingItem.show_id)
+        .filter(Show.movie_id == movie_id)
+        .first()
+    )
+    if has_bookings:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete or remove this movie because dependent booking records exist.",
+        )
     movie.is_active = False
     record_activity(
         db,
@@ -185,17 +222,21 @@ def delete_movie(
 # ── Theaters & Screens CRUD ───────────────────────────────────────────────────
 
 @router.get("/theaters", response_model=List[TheaterResponse])
-def list_theaters(current_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return db.query(Theater).order_by(Theater.name).all()
+def list_theaters(current_admin: User = Depends(require_theater_operator), db: Session = Depends(get_db)):
+    q = db.query(Theater)
+    if is_theater_scoped(current_admin):
+        scoped_tid = get_scoped_theater_id(current_admin)
+        q = q.filter(Theater.id == scoped_tid)
+    return q.order_by(Theater.name).all()
 
 
 @router.post("/theaters", response_model=TheaterResponse, status_code=201)
 def create_theater(
     payload: TheaterCreateRequest,
-    current_admin: User = Depends(require_admin),
+    current_admin: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
-    theater = Theater(id=str(uuid.uuid4()), **payload.model_dump(), is_active=True)
+    theater = Theater(id=str(uuid.uuid4()), **payload.model_dump(), is_active=True, status="Active")
     db.add(theater)
     db.flush()
     record_activity(
@@ -221,6 +262,7 @@ def update_theater(
     theater = db.query(Theater).filter(Theater.id == theater_id).first()
     if not theater:
         raise HTTPException(status_code=404, detail="Theater not found.")
+    assert_theater_access(current_admin, theater.id)
     updates = payload.model_dump(exclude_unset=True)
     for key, val in updates.items():
         setattr(theater, key, val)
@@ -239,8 +281,16 @@ def update_theater(
 
 
 @router.get("/screens", response_model=List[ScreenResponse])
-def list_screens(current_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return db.query(Screen).options(joinedload(Screen.theater)).order_by(Screen.screen_number).all()
+def list_screens(
+    theater_id: Optional[str] = Query(None),
+    current_admin: User = Depends(require_theater_operator),
+    db: Session = Depends(get_db),
+):
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
+    q = db.query(Screen).options(joinedload(Screen.theater))
+    if scoped_tid:
+        q = q.filter(Screen.theater_id == scoped_tid)
+    return q.order_by(Screen.screen_number).all()
 
 
 @router.post("/screens", response_model=ScreenResponse, status_code=201)
@@ -249,18 +299,21 @@ def create_screen(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    theater = db.query(Theater).filter(Theater.id == payload.theater_id).first()
+    target_theater_id = get_scoped_theater_id(current_admin, payload.theater_id)
+    if not target_theater_id:
+        raise HTTPException(status_code=422, detail="theater_id is required.")
+    theater = db.query(Theater).filter(Theater.id == target_theater_id).first()
     if not theater:
         raise HTTPException(status_code=404, detail="Theater not found.")
     if db.query(Screen).filter(
-        Screen.theater_id == payload.theater_id,
+        Screen.theater_id == target_theater_id,
         Screen.screen_number == payload.screen_number,
     ).first():
         raise HTTPException(status_code=409, detail="Screen number already exists in this theater.")
 
     screen = Screen(
         id=str(uuid.uuid4()),
-        theater_id=payload.theater_id,
+        theater_id=target_theater_id,
         screen_number=payload.screen_number,
         screen_format=payload.screen_format,
         total_rows=payload.total_rows,
@@ -271,7 +324,14 @@ def create_screen(
 
     row_letters = [chr(ord("A") + idx) for idx in range(payload.total_rows)]
     premium_set = {r.upper() for r in payload.premium_rows}
+    recliner_set = {r.upper() for r in payload.recliner_rows}
     for row_label in row_letters:
+        if row_label in recliner_set:
+            stype = SeatType.recliner
+        elif row_label in premium_set:
+            stype = SeatType.premium
+        else:
+            stype = SeatType.standard
         for col in range(1, payload.total_cols + 1):
             db.add(Seat(
                 id=str(uuid.uuid4()),
@@ -279,7 +339,7 @@ def create_screen(
                 row_label=row_label,
                 col_number=col,
                 seat_label=f"{row_label}{col}",
-                seat_type=SeatType.premium if row_label in premium_set else SeatType.standard,
+                seat_type=stype,
                 is_accessible=(row_label == "A" and col in (1, payload.total_cols)),
             ))
 
@@ -306,6 +366,7 @@ def update_screen(
     screen = db.query(Screen).filter(Screen.id == screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
+    assert_theater_access(current_admin, screen.theater_id)
     updates = payload.model_dump(exclude_unset=True)
     target_theater = updates.get("theater_id", screen.theater_id)
     target_num = updates.get("screen_number", screen.screen_number)
@@ -344,6 +405,7 @@ def delete_screen(
     screen = db.query(Screen).filter(Screen.id == screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
+    assert_theater_access(current_admin, screen.theater_id)
     if db.query(Show).filter(Show.screen_id == screen_id).first():
         raise HTTPException(status_code=409, detail="Cannot delete screen with scheduled or historical shows.")
     db.query(Seat).filter(Seat.screen_id == screen_id).delete(synchronize_session=False)
@@ -370,6 +432,7 @@ def list_screen_seats(
     screen = db.query(Screen).filter(Screen.id == screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
+    assert_theater_access(current_admin, screen.theater_id)
     seats = (
         db.query(Seat)
         .filter(Seat.screen_id == screen_id)
@@ -399,9 +462,10 @@ def update_screen_seat(
     db: Session = Depends(get_db),
 ):
     """Administrator: update physical seat type or wheelchair accessibility."""
-    seat = db.query(Seat).filter(Seat.screen_id == screen_id, Seat.id == seat_id).first()
+    seat = db.query(Seat).options(joinedload(Seat.screen)).filter(Seat.screen_id == screen_id, Seat.id == seat_id).first()
     if not seat:
         raise HTTPException(status_code=404, detail="Seat not found.")
+    assert_theater_access(current_admin, seat.screen.theater_id if seat.screen else None)
     changes = {}
     if payload.seat_type is not None:
         seat.seat_type = SeatType(payload.seat_type)
@@ -439,6 +503,10 @@ def update_screen_row_seat_type(
     db: Session = Depends(get_db),
 ):
     """Administrator: bulk update all seats in a row to a target seat_type."""
+    screen = db.query(Screen).filter(Screen.id == screen_id).first()
+    if not screen:
+        raise HTTPException(status_code=404, detail="Screen not found.")
+    assert_theater_access(current_admin, screen.theater_id)
     row_upper = payload.row_label.strip().upper()
     seats = (
         db.query(Seat)
@@ -483,10 +551,11 @@ def _assert_no_show_overlap(
     screen_id: str,
     start_dt: datetime,
     duration_minutes: int,
+    buffer_minutes: int = 15,
     exclude_show_id: str | None = None,
 ) -> None:
     new_start = _ensure_utc(start_dt)
-    new_end = new_start + timedelta(minutes=duration_minutes)
+    new_end = new_start + timedelta(minutes=duration_minutes + max(0, buffer_minutes))
 
     existing_shows = (
         db.query(Show)
@@ -497,13 +566,16 @@ def _assert_no_show_overlap(
     for sh in existing_shows:
         if exclude_show_id and sh.id == exclude_show_id:
             continue
+        if getattr(sh, "show_status", "Active") == "Cancelled":
+            continue
         sh_start = _ensure_utc(sh.show_datetime)
         sh_dur = sh.movie.duration_minutes if sh.movie else 120
-        sh_end = sh_start + timedelta(minutes=sh_dur)
+        sh_buf = int(getattr(sh, "buffer_minutes", 15) or 0)
+        sh_end = sh_start + timedelta(minutes=sh_dur + max(0, sh_buf))
         if new_start < sh_end and new_end > sh_start:
             raise HTTPException(
                 status_code=409,
-                detail=f"Show overlaps with existing screening ({sh.id}) on this screen.",
+                detail=f"Show overlaps (including cleaning buffer) with existing screening ({sh.id}) on this screen.",
             )
 
 
@@ -526,9 +598,10 @@ def list_admin_shows(
     is_active: Optional[bool] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_admin: User = Depends(require_admin),
+    current_admin: User = Depends(require_theater_operator),
     db: Session = Depends(get_db),
 ):
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
     q = (
         db.query(Show)
         .join(Screen, Screen.id == Show.screen_id)
@@ -543,8 +616,8 @@ def list_admin_shows(
         q = q.filter(Show.movie_id == movie_id)
     if screen_id:
         q = q.filter(Show.screen_id == screen_id)
-    if theater_id:
-        q = q.filter(Theater.id == theater_id)
+    if scoped_tid:
+        q = q.filter(Theater.id == scoped_tid)
     if city and city.strip():
         from sqlalchemy import func
         q = q.filter(func.lower(Theater.city) == city.strip().lower())
@@ -574,15 +647,24 @@ def create_show(
     screen = db.query(Screen).filter(Screen.id == payload.screen_id).first()
     if not screen:
         raise HTTPException(status_code=404, detail="Screen not found.")
+    assert_theater_access(current_admin, screen.theater_id)
 
     if _ensure_utc(payload.show_datetime) < datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Show datetime must be in the future.")
+
+    assert_no_blackout(
+        db,
+        theater_id=screen.theater_id,
+        screen_id=screen.id,
+        show_datetime=payload.show_datetime,
+    )
 
     _assert_no_show_overlap(
         db,
         screen_id=screen.id,
         start_dt=payload.show_datetime,
         duration_minutes=movie.duration_minutes,
+        buffer_minutes=payload.buffer_minutes,
     )
 
     show = Show(
@@ -592,9 +674,15 @@ def create_show(
         show_datetime=_ensure_utc(payload.show_datetime),
         standard_price=payload.standard_price,
         premium_price=payload.premium_price,
+        platinum_price=payload.platinum_price,
+        weekend_multiplier=payload.weekend_multiplier,
         convenience_fee=payload.convenience_fee,
         gst_rate=payload.gst_rate,
         cancellation_cutoff_hours=payload.cancellation_cutoff_hours,
+        buffer_minutes=payload.buffer_minutes,
+        booking_open_at=_ensure_utc(payload.booking_open_at) if payload.booking_open_at else None,
+        booking_close_at=_ensure_utc(payload.booking_close_at) if payload.booking_close_at else None,
+        show_status=payload.show_status,
         language=payload.language or movie.language,
         is_active=True,
     )
@@ -603,7 +691,12 @@ def create_show(
 
     screen_seats = db.query(Seat).filter(Seat.screen_id == screen.id).all()
     for seat in screen_seats:
-        price = payload.premium_price if seat.seat_type in (SeatType.premium, SeatType.recliner) else payload.standard_price
+        if seat.seat_type == SeatType.recliner:
+            price = payload.platinum_price
+        elif seat.seat_type == SeatType.premium:
+            price = payload.premium_price
+        else:
+            price = payload.standard_price
         db.add(ShowSeat(
             id=str(uuid.uuid4()),
             show_id=show.id,
@@ -641,10 +734,12 @@ def bulk_update_show_pricing(
     from sqlalchemy import func
     city = (payload.get("city") or "").strip()
     theater_id = (payload.get("theater_id") or "").strip() or None
+    if is_theater_scoped(current_admin):
+        theater_id = get_scoped_theater_id(current_admin, theater_id)
     if not city and not theater_id:
         raise HTTPException(status_code=422, detail="Provide city or theater_id for bulk pricing update.")
 
-    allowed_fields = ("standard_price", "premium_price", "convenience_fee", "gst_rate", "cancellation_cutoff_hours")
+    allowed_fields = ("standard_price", "premium_price", "platinum_price", "weekend_multiplier", "convenience_fee", "gst_rate", "cancellation_cutoff_hours")
     updates: dict = {}
     for field in allowed_fields:
         if field in payload and payload[field] is not None and payload[field] != "":
@@ -722,18 +817,31 @@ def update_show(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    show = db.query(Show).options(joinedload(Show.movie)).filter(Show.id == show_id).first()
+    show = (
+        db.query(Show)
+        .options(joinedload(Show.movie), joinedload(Show.screen))
+        .filter(Show.id == show_id)
+        .first()
+    )
     if not show:
         raise HTTPException(status_code=404, detail="Show not found.")
+    assert_theater_access(current_admin, show.screen.theater_id if show.screen else None)
 
     reactivating = (payload.is_active is True and not show.is_active)
     if payload.show_datetime is not None or reactivating:
         check_dt = payload.show_datetime if payload.show_datetime is not None else show.show_datetime
+        assert_no_blackout(
+            db,
+            theater_id=show.screen.theater_id if show.screen else "",
+            screen_id=show.screen_id,
+            show_datetime=check_dt,
+        )
         _assert_no_show_overlap(
             db,
             screen_id=show.screen_id,
             start_dt=check_dt,
             duration_minutes=show.movie.duration_minutes if show.movie else 120,
+            buffer_minutes=payload.buffer_minutes if payload.buffer_minutes is not None else int(getattr(show, "buffer_minutes", 15) or 0),
             exclude_show_id=show.id,
         )
         if payload.show_datetime is not None:
@@ -741,10 +849,12 @@ def update_show(
 
     updates = payload.model_dump(exclude_unset=True, exclude={"show_datetime"})
     for key, val in updates.items():
+        if key in ("booking_open_at", "booking_close_at") and val is not None:
+            val = _ensure_utc(val)
         setattr(show, key, val)
 
-    # Sync unbooked ShowSeat prices if standard_price or premium_price was updated
-    if payload.standard_price is not None or payload.premium_price is not None:
+    # Sync unbooked ShowSeat prices if any seat tier price was updated
+    if payload.standard_price is not None or payload.premium_price is not None or payload.platinum_price is not None:
         unbooked = (
             db.query(ShowSeat)
             .options(joinedload(ShowSeat.seat))
@@ -755,8 +865,12 @@ def update_show(
             .all()
         )
         for ss in unbooked:
-            is_prem = ss.seat and ss.seat.seat_type in (SeatType.premium, SeatType.recliner)
-            ss.price = show.premium_price if is_prem else show.standard_price
+            if ss.seat and ss.seat.seat_type == SeatType.recliner:
+                ss.price = show.platinum_price
+            elif ss.seat and ss.seat.seat_type == SeatType.premium:
+                ss.price = show.premium_price
+            else:
+                ss.price = show.standard_price
 
     record_activity(
         db,
@@ -783,10 +897,12 @@ def delete_show(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    show = db.query(Show).filter(Show.id == show_id).first()
+    show = db.query(Show).options(joinedload(Show.screen)).filter(Show.id == show_id).first()
     if not show:
         raise HTTPException(status_code=404, detail="Show not found.")
+    assert_theater_access(current_admin, show.screen.theater_id if show.screen else None)
     show.is_active = False
+    show.show_status = "Cancelled"
     record_activity(
         db,
         actor=current_admin,
@@ -811,12 +927,13 @@ def block_show_seat(
     """Transition a ShowSeat from Available -> Maintenance_Blocked."""
     ss = (
         db.query(ShowSeat)
-        .options(joinedload(ShowSeat.seat))
+        .options(joinedload(ShowSeat.seat), joinedload(ShowSeat.show).joinedload(Show.screen))
         .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id == seat_id)
         .first()
     )
     if not ss:
         raise HTTPException(status_code=404, detail="Show seat not found.")
+    assert_theater_access(current_admin, ss.show.screen.theater_id if ss.show and ss.show.screen else None)
     if ss.status != ShowSeatStatus.available:
         raise HTTPException(
             status_code=409,
@@ -855,12 +972,13 @@ def release_show_seat(
     """Transition a ShowSeat from Maintenance_Blocked -> Available."""
     ss = (
         db.query(ShowSeat)
-        .options(joinedload(ShowSeat.seat))
+        .options(joinedload(ShowSeat.seat), joinedload(ShowSeat.show).joinedload(Show.screen))
         .filter(ShowSeat.show_id == show_id, ShowSeat.seat_id == seat_id)
         .first()
     )
     if not ss:
         raise HTTPException(status_code=404, detail="Show seat not found.")
+    assert_theater_access(current_admin, ss.show.screen.theater_id if ss.show and ss.show.screen else None)
     if ss.status != ShowSeatStatus.maintenance_blocked:
         raise HTTPException(
             status_code=409,
@@ -894,12 +1012,18 @@ def release_show_seat(
 @router.get("/discount-codes", response_model=List[DiscountCodeResponse])
 def list_discount_codes(
     response: Response,
+    theater_id: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_admin: User = Depends(require_admin),
+    current_admin: User = Depends(require_theater_operator),
     db: Session = Depends(get_db),
 ):
+    scoped_tid = get_scoped_theater_id(current_admin, theater_id)
     q = db.query(DiscountCode).order_by(DiscountCode.created_at.desc())
+    if is_theater_scoped(current_admin) and scoped_tid:
+        q = q.filter(DiscountCode.theater_id == scoped_tid)
+    elif scoped_tid:
+        q = q.filter(DiscountCode.theater_id == scoped_tid)
     return paginate_query(q, page=page, page_size=page_size, response=response)
 
 
@@ -919,6 +1043,8 @@ def create_discount_code(
 
     data = payload.model_dump()
     data["code"] = code_norm
+    if is_theater_scoped(current_admin):
+        data["theater_id"] = get_scoped_theater_id(current_admin, data.get("theater_id"))
     dc = DiscountCode(id=str(uuid.uuid4()), **data)
     db.add(dc)
     db.flush()
@@ -945,6 +1071,7 @@ def update_discount_code(
     dc = db.query(DiscountCode).filter(DiscountCode.id == code_id).first()
     if not dc:
         raise HTTPException(status_code=404, detail="Discount code not found.")
+    assert_theater_access(current_admin, dc.theater_id)
     updates = payload.model_dump(exclude_unset=True)
     new_pct = updates.get("discount_percent", dc.discount_percent)
     new_amt = updates.get("discount_amount", dc.discount_amount)
@@ -979,6 +1106,7 @@ def delete_discount_code(
     dc = db.query(DiscountCode).filter(DiscountCode.id == code_id).first()
     if not dc:
         raise HTTPException(status_code=404, detail="Discount code not found.")
+    assert_theater_access(current_admin, dc.theater_id)
     dc.is_active = False
     record_activity(
         db,

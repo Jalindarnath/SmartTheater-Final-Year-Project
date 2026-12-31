@@ -340,6 +340,7 @@ def create_ticket_with_pipeline(
         customer_email=customer_email or (current_user.email if current_user else None),
         customer_name=customer_name or (current_user.full_name if current_user else None),
         booking_id=booking.id if booking else None,
+        theater_id=booking.theater_id if booking else None,
         related_booking_ref=(booking.reference if booking else related_booking_ref),
         subject=subject.strip(),
         description=description.strip(),

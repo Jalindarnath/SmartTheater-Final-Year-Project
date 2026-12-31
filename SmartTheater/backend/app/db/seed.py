@@ -66,9 +66,21 @@ def _deterministic_embedding(seed_text: str, dim: int = MOVIE_EMBEDDING_DIM) -> 
     return [round(v / norm, 6) for v in raw]
 
 
-def _get_or_create_user(db, *, full_name: str, email: str, mobile: str, password: str, role: UserRole) -> User:
+def _get_or_create_user(
+    db,
+    *,
+    full_name: str,
+    email: str,
+    mobile: str,
+    password: str,
+    role: UserRole,
+    theater_id: str | None = None,
+) -> User:
     user = db.query(User).filter(User.email == email).first()
     if user:
+        if theater_id and not user.theater_id:
+            user.theater_id = theater_id
+            db.flush()
         return user
     user = User(
         id=str(uuid.uuid4()),
@@ -77,6 +89,7 @@ def _get_or_create_user(db, *, full_name: str, email: str, mobile: str, password
         mobile=mobile,
         hashed_password=hash_password(password),
         role=role,
+        theater_id=theater_id,
         is_active=True,
     )
     db.add(user)
@@ -829,13 +842,102 @@ def seed(db_session=None):
                 created_at=now - timedelta(hours=5),
             ))
 
+        # Enrich primary Nashik theater with branded storefront profile + demo theater-owner/staff accounts
+        pvr_nashik = (
+            db.query(Theater)
+            .filter(Theater.city == "Nashik")
+            .order_by(Theater.distance_km.asc().nullslast(), Theater.name.asc())
+            .first()
+        )
+        if pvr_nashik:
+            pvr_nashik.slug = "pvr-city-centre-nashik"
+            pvr_nashik.description = (
+                pvr_nashik.description
+                or "Flagship multiplex in Nashik offering IMAX, Dolby Atmos, recliner lounges, and direct online ticket booking with zero middlemen."
+            )
+            pvr_nashik.contact_phone = pvr_nashik.contact_phone or "+91 253 231 4500"
+            pvr_nashik.contact_email = pvr_nashik.contact_email or "care@pvrcitycentrenashik.in"
+            pvr_nashik.website_url = pvr_nashik.website_url or "http://localhost:5173/theater/pvr-city-centre-nashik"
+            pvr_nashik.facilities = pvr_nashik.facilities or [
+                "Dolby Atmos",
+                "Recliner Lounge",
+                "Parking",
+                "Food Court",
+                "Wheelchair Access",
+                "Online QR Entry",
+            ]
+            pvr_nashik.operating_hours = pvr_nashik.operating_hours or "09:00 AM – 11:45 PM"
+            pvr_nashik.brand_color = pvr_nashik.brand_color or "#00d4ff"
+            pvr_nashik.status = "Active"
+            db.flush()
+
+            theater_owner = _get_or_create_user(
+                db,
+                full_name="Omkar Deshpande",
+                email="owner.pvr@smarttheater.in",
+                mobile="+919822011223",
+                password="Owner@1234",
+                role=UserRole.theater_admin,
+                theater_id=pvr_nashik.id,
+            )
+            counter_staff = _get_or_create_user(
+                db,
+                full_name="Pratiksha Jadhav",
+                email="counter.pvr@smarttheater.in",
+                mobile="+919822011224",
+                password="Staff@1234",
+                role=UserRole.booking_staff,
+                theater_id=pvr_nashik.id,
+            )
+            validator_staff = _get_or_create_user(
+                db,
+                full_name="Rohan Shinde",
+                email="validator.pvr@smarttheater.in",
+                mobile="+919822011225",
+                password="Staff@1234",
+                role=UserRole.ticket_validator,
+                theater_id=pvr_nashik.id,
+            )
+        else:
+            theater_owner = counter_staff = validator_staff = None
+
+        # Seed a second independent Nashik theater owner for ABC vs PQR isolation demos
+        second_nashik = (
+            db.query(Theater)
+            .filter(Theater.city == "Nashik", Theater.id != (pvr_nashik.id if pvr_nashik else ""))
+            .order_by(Theater.distance_km.asc().nullslast(), Theater.name.asc())
+            .first()
+        )
+        second_owner = None
+        if second_nashik:
+            second_nashik.brand_color = second_nashik.brand_color or "#f59e0b"
+            second_nashik.operating_hours = second_nashik.operating_hours or "10:00 AM – 11:30 PM"
+            second_nashik.facilities = second_nashik.facilities or ["Dolby Digital", "Parking", "Snacks Counter", "Online QR Entry"]
+            second_nashik.status = "Active"
+            db.flush()
+            second_owner = _get_or_create_user(
+                db,
+                full_name="Atharva Kulkarni",
+                email="owner.inox@smarttheater.in",
+                mobile="+919822011226",
+                password="Owner@1234",
+                role=UserRole.theater_admin,
+                theater_id=second_nashik.id,
+            )
+
         db.commit()
         if owns_session:
             print("[OK] Idempotent seed complete!")
-            print(f"  Admin:         {admin.email} / Admin@1234 ({admin.role.value})")
-            print(f"  Support Staff: {support_staff.email} / Staff@1234 ({support_staff.role.value})")
-            print(f"  Customer 1:    {customer_1.email} / Demo@1234 ({customer_1.role.value})")
-            print(f"  Customer 2:    {customer_2.email} / Demo@1234 ({customer_2.role.value})")
+            print(f"  Super Admin:      {admin.email} / Admin@1234 ({admin.role.value})")
+            print(f"  Support Staff:    {support_staff.email} / Staff@1234 ({support_staff.role.value})")
+            if theater_owner:
+                print(f"  Theater A Admin:  {theater_owner.email} / Owner@1234 ({theater_owner.role.value}) [{pvr_nashik.name}]")
+                print(f"  Booking Staff:    {counter_staff.email} / Staff@1234 ({counter_staff.role.value})")
+                print(f"  Ticket Validator: {validator_staff.email} / Staff@1234 ({validator_staff.role.value})")
+            if second_owner:
+                print(f"  Theater B Admin:  {second_owner.email} / Owner@1234 ({second_owner.role.value}) [{second_nashik.name}]")
+            print(f"  Customer 1:       {customer_1.email} / Demo@1234 ({customer_1.role.value})")
+            print(f"  Customer 2:       {customer_2.email} / Demo@1234 ({customer_2.role.value})")
     except Exception:
         db.rollback()
         raise

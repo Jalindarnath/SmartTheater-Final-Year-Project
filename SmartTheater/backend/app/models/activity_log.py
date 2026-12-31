@@ -14,6 +14,7 @@ class ActivityLog(Base):
     __tablename__ = "activity_logs"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    theater_id = Column(String(36), ForeignKey("theaters.id", ondelete="SET NULL"), nullable=True, index=True)
     actor_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     actor_name = Column(String(120), nullable=True)
     actor_email = Column(String(255), nullable=True)
