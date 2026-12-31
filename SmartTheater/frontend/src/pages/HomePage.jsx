@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useCity } from '../contexts/CityContext';
 import DiscoveredCinemasSection from '../components/DiscoveredCinemasSection';
@@ -23,6 +23,7 @@ const LANGUAGE_FILTERS = ['', 'English', 'Hindi', 'Japanese', 'Tamil', 'Telugu',
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { currentCity, activeTheaterCities, openCityModal, setCity } = useCity();
   const searchInputRef = useRef(null);
   const gridRef = useRef(null);
@@ -33,8 +34,15 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const [searchInput, setSearchInput] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
+  const urlQuery = searchParams.get('q') || '';
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const [appliedQuery, setAppliedQuery] = useState(urlQuery);
+
+  useEffect(() => {
+    const q = searchParams.get('q') || '';
+    setSearchInput(q);
+    setAppliedQuery(q);
+  }, [searchParams]);
   const [selectedGenre, setSelectedGenre] = useState('All movies');
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [selectedDate, setSelectedDate] = useState('');

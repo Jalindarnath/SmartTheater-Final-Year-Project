@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useCity } from '../contexts/CityContext';
+import NavbarMovieSearch from './NavbarMovieSearch';
 import { ROLES } from '../utils/formatters';
 import {
   MapPin,
@@ -74,9 +75,9 @@ export default function Navbar() {
           gap: '16px',
         }}
       >
-        {/* Left: Brand Logo & Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '32px' }}>
-          <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        {/* Left: Brand Logo, Search & Navigation */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flex: 1, minWidth: 0 }}>
+          <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
               <circle cx="16" cy="16" r="14" stroke="#0d9488" strokeWidth="2.5" />
               <path d="M16 4C22.6274 4 28 9.37258 28 16" stroke="#0f766e" strokeWidth="3" strokeLinecap="round" />
@@ -96,7 +97,9 @@ export default function Navbar() {
             </span>
           </Link>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
+          <NavbarMovieSearch />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexShrink: 0 }}>
             <Link
               to="/movies"
               style={{
