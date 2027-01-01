@@ -5,7 +5,6 @@ import { useCity } from '../contexts/CityContext';
 import DiscoveredCinemasSection from '../components/DiscoveredCinemasSection';
 import { formatDuration, getNextDaysIST } from '../utils/formatters';
 import {
-  Search,
   Star,
   Play,
   Sparkles,
@@ -15,7 +14,6 @@ import {
   Headphones,
   AlertCircle,
   Film,
-  X,
 } from 'lucide-react';
 
 const GENRE_FILTERS = ['All movies', 'Sci-Fi', 'Action', 'Drama', 'Adventure', 'Thriller', 'Romance'];
@@ -25,7 +23,6 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { currentCity, activeTheaterCities, openCityModal, setCity } = useCity();
-  const searchInputRef = useRef(null);
   const gridRef = useRef(null);
 
   const [movies, setMovies] = useState([]);
@@ -52,18 +49,6 @@ export default function HomePage() {
   const [semanticBanner, setSemanticBanner] = useState('');
 
   const dateOptions = getNextDaysIST(7);
-
-  // Keyboard shortcut Cmd/Ctrl+K focuses search bar
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const fetchMoviesList = useCallback(async () => {
     setLoading(true);
@@ -341,75 +326,18 @@ export default function HomePage() {
         )}
       </div>
 
-      {/* ── SEARCH & FILTER BAR ── */}
+      {/* ── GENRE & ADVANCED FILTER BAR ── */}
       <div className="container" style={{ marginTop: '28px' }}>
         <div className="card" style={{ padding: '14px 16px' }}>
-          <form
-            onSubmit={handleSearchSubmit}
+          <div
             style={{
               display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '12px',
+              gap: '10px',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                flex: '1 1 260px',
-                background: 'var(--bg-secondary)',
-                borderRadius: 'var(--radius-md)',
-                padding: '8px 14px',
-              }}
-            >
-              <Search size={17} color="var(--text-muted)" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                aria-label="Search movies"
-                placeholder={semanticMode ? 'Describe mood, plot, or theme (semantic AI)...' : 'Search movies, genres or languages'}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  outline: 'none',
-                  fontSize: '0.9rem',
-                  width: '100%',
-                  color: 'var(--text-main)',
-                }}
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setSearchInput('');
-                    setAppliedQuery('');
-                  }}
-                  style={{ color: 'var(--text-dim)', display: 'flex' }}
-                >
-                  <X size={15} />
-                </button>
-              )}
-              <span
-                style={{
-                  fontSize: '0.72rem',
-                  color: 'var(--text-dim)',
-                  border: '1px solid var(--border-medium)',
-                  borderRadius: '4px',
-                  padding: '2px 5px',
-                  fontWeight: 500,
-                  flexShrink: 0,
-                }}
-              >
-                ⌘ K
-              </span>
-            </div>
-
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               {GENRE_FILTERS.map((genre) => {
                 const active = selectedGenre === genre;
@@ -432,34 +360,30 @@ export default function HomePage() {
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                aria-label="Toggle advanced filters"
-                onClick={() => setShowAdvanced((v) => !v)}
-                style={{
-                  height: '36px',
-                  padding: '0 10px',
-                  borderRadius: 'var(--radius-md)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  border: `1px solid ${showAdvanced ? 'var(--teal-primary)' : 'var(--border-subtle)'}`,
-                  background: showAdvanced ? 'var(--teal-soft)' : 'transparent',
-                  color: showAdvanced ? 'var(--teal-primary)' : 'var(--text-muted)',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                <span>Filters</span>
-              </button>
-
-              <button type="submit" className="btn-navy" style={{ padding: '8px 18px', fontSize: '0.88rem' }}>
-                Search
-              </button>
             </div>
-          </form>
+
+            <button
+              type="button"
+              aria-label="Toggle advanced filters"
+              onClick={() => setShowAdvanced((v) => !v)}
+              style={{
+                height: '36px',
+                padding: '0 12px',
+                borderRadius: 'var(--radius-md)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                border: `1px solid ${showAdvanced ? 'var(--teal-primary)' : 'var(--border-subtle)'}`,
+                background: showAdvanced ? 'var(--teal-soft)' : 'transparent',
+                color: showAdvanced ? 'var(--teal-primary)' : 'var(--text-muted)',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+              }}
+            >
+              <SlidersHorizontal size={15} />
+              <span>Filters</span>
+            </button>
+          </div>
 
           {showAdvanced && (
             <div
