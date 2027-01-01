@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 const GENRE_FILTERS = ['All movies', 'Sci-Fi', 'Action', 'Drama', 'Adventure', 'Thriller', 'Romance'];
-const LANGUAGE_FILTERS = ['', 'English', 'Hindi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
+const LANGUAGE_FILTERS = ['', 'English', 'Hindi', 'Marathi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
 
 export default function HomePage() {
   const navigate = useNavigate();

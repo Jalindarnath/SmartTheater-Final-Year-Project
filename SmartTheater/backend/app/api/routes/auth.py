@@ -385,6 +385,7 @@ def change_password(
     new_token = create_access_token({
         "sub": current_user.id,
         "role": current_user.role.value,
+        "theater_id": current_user.theater_id,
         "tv": int(current_user.token_version or 1),
     })
     return {

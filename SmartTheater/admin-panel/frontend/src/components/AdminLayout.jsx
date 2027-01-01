@@ -127,7 +127,7 @@ export default function AdminLayout({ children }) {
           height: '100vh',
           overflowY: 'auto',
         }}
-        className="admin-sidebar-desktop"
+        className={`admin-sidebar-desktop${mobileMenuOpen ? ' open' : ''}`}
       >
         <div style={{ padding: '20px 18px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -277,7 +277,7 @@ export default function AdminLayout({ children }) {
             </button>
 
             {notifOpen && (
-              <div className="card" style={{ position: 'absolute', top: '115%', right: '110px', width: '310px', maxHeight: '320px', overflowY: 'auto', padding: '12px', zIndex: 260, boxShadow: 'var(--shadow-lg)' }}>
+              <div className="card" style={{ position: 'absolute', top: '115%', right: 0, width: '310px', maxWidth: 'calc(100vw - 32px)', maxHeight: '320px', overflowY: 'auto', padding: '12px', zIndex: 260, boxShadow: 'var(--shadow-lg)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <strong style={{ fontSize: '0.84rem' }}>Notifications ({notifData.unread_count})</strong>
                   {notifData.unread_count > 0 && (

@@ -747,8 +747,10 @@ def bulk_update_show_pricing(
                 val = int(payload[field]) if field == "cancellation_cutoff_hours" else float(payload[field])
             except (TypeError, ValueError) as exc:
                 raise HTTPException(status_code=422, detail=f"Invalid numeric value for '{field}'.") from exc
-            if field in ("standard_price", "premium_price") and val <= 0:
+            if field in ("standard_price", "premium_price", "platinum_price") and val <= 0:
                 raise HTTPException(status_code=422, detail=f"{field} must be > 0.")
+            if field == "weekend_multiplier" and not (0.5 <= val <= 5.0):
+                raise HTTPException(status_code=422, detail="weekend_multiplier must be between 0.5 and 5.0.")
             if field == "gst_rate" and not (0 <= val <= 1):
                 raise HTTPException(status_code=422, detail="gst_rate must be between 0 and 1.")
             if field in ("convenience_fee", "cancellation_cutoff_hours") and val < 0:
@@ -780,7 +782,7 @@ def bulk_update_show_pricing(
         show_ids.append(sh.id)
 
     # Sync unbooked ShowSeat prices for updated shows
-    if "standard_price" in updates or "premium_price" in updates:
+    if any(k in updates for k in ("standard_price", "premium_price", "platinum_price")):
         unbooked_seats = (
             db.query(ShowSeat)
             .options(joinedload(ShowSeat.seat))
@@ -791,7 +793,11 @@ def bulk_update_show_pricing(
             .all()
         )
         for ss in unbooked_seats:
-            if ss.seat and ss.seat.seat_type in (SeatType.premium, SeatType.recliner):
+            stype = ss.seat.seat_type if ss.seat else SeatType.standard
+            if stype == SeatType.recliner:
+                if "platinum_price" in updates:
+                    ss.price = updates["platinum_price"]
+            elif stype == SeatType.premium:
                 if "premium_price" in updates:
                     ss.price = updates["premium_price"]
             elif "standard_price" in updates:
@@ -1034,8 +1040,6 @@ def create_discount_code(
     db: Session = Depends(get_db),
 ):
     code_norm = payload.code.strip().upper()
-    if db.query(DiscountCode).filter(DiscountCode.code == code_norm).first():
-        raise HTTPException(status_code=409, detail="Discount code already exists.")
     if payload.discount_percent is None and payload.discount_amount is None:
         raise HTTPException(status_code=422, detail="Provide discount_percent or discount_amount.")
     if payload.valid_from and payload.valid_until and _ensure_utc(payload.valid_from) > _ensure_utc(payload.valid_until):
@@ -1045,6 +1049,13 @@ def create_discount_code(
     data["code"] = code_norm
     if is_theater_scoped(current_admin):
         data["theater_id"] = get_scoped_theater_id(current_admin, data.get("theater_id"))
+    dup_q = db.query(DiscountCode).filter(DiscountCode.code == code_norm)
+    if data.get("theater_id"):
+        dup_q = dup_q.filter(DiscountCode.theater_id == data["theater_id"])
+    else:
+        dup_q = dup_q.filter(DiscountCode.theater_id.is_(None))
+    if dup_q.first():
+        raise HTTPException(status_code=409, detail="Discount code already exists for this scope.")
     dc = DiscountCode(id=str(uuid.uuid4()), **data)
     db.add(dc)
     db.flush()

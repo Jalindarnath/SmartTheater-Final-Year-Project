@@ -29,7 +29,9 @@ export default function RescheduleBookingModal({ booking, onClose, onRescheduled
         const currentShowId = booking.items?.[0]?.show_id;
         const matching = (sf.shows || []).filter(
           (sh) =>
-            sh.movie_title === booking.movie_title &&
+            (booking.movie_id && sh.movie_id
+              ? sh.movie_id === booking.movie_id
+              : sh.movie_title === booking.movie_title) &&
             sh.id !== currentShowId &&
             (sh.available_seats == null || sh.available_seats >= requiredCount),
         );
@@ -126,18 +128,20 @@ export default function RescheduleBookingModal({ booking, onClose, onRescheduled
               <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: '8px' }}>
                 Select {requiredCount} Available Seat(s) ({selectedSeatIds.length}/{requiredCount})
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
-                {availableSeats.slice(0, 60).map((seat) => {
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
+                {availableSeats.map((seat) => {
                   const selected = selectedSeatIds.includes(seat.id);
+                  const tierLabel = seat.seat_type === 'recliner' ? 'Platinum' : seat.seat_type === 'premium' ? 'Gold' : 'Silver';
                   return (
                     <button
                       key={seat.id}
                       type="button"
                       onClick={() => toggleSeat(seat)}
                       className={selected ? 'btn-navy' : 'btn-outline'}
-                      style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                      style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                      title={`${seat.seat_label} · ${tierLabel} · ${formatINR(seat.price)}`}
                     >
-                      {seat.seat_label}
+                      {seat.seat_label} ({tierLabel[0]} · {formatINR(seat.price)})
                     </button>
                   );
                 })}

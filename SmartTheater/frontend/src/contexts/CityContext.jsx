@@ -62,7 +62,7 @@ export function CityProvider({ children }) {
 
   const activeTheaterCities = useMemo(() => new Set(theaterCities), [theaterCities]);
 
-  const setCity = useCallback((city) => {
+  const setCity = useCallback((city, options = {}) => {
     if (!city) return;
     setCurrentCityState(city);
     setCityModalOpen(false);
@@ -72,7 +72,7 @@ export function CityProvider({ children }) {
       // Ignore storage errors
     }
     // Best-effort preference sync when authenticated (silently skipped if logged out)
-    if (localStorage.getItem('smarttheater_token')) {
+    if (!options.skipPersist && localStorage.getItem('smarttheater_token')) {
       api
         .getMyPreferences()
         .then((prefs) => api.updateMyPreferences({ ...prefs, preferred_city: city }))

@@ -102,7 +102,14 @@ export default function SupportTicketsAdminPage() {
     adminApi
       .getStaff({ page: 1, page_size: 100 })
       .then((res) => {
-        const list = (res.items || []).filter((u) => u.role === ROLES.SUPPORT_STAFF || u.role === ROLES.ADMINISTRATOR);
+        const allowed = new Set([
+          ROLES.SUPPORT_STAFF,
+          ROLES.ADMINISTRATOR,
+          'Super Admin',
+          'Theater Admin',
+          'Theater Manager',
+        ]);
+        const list = (res.items || []).filter((u) => allowed.has(u.role));
         setStaffMembers(list);
       })
       .catch(() => {});

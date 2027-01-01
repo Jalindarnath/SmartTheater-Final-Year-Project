@@ -913,20 +913,31 @@ def upsert_payout_account(
         raise HTTPException(status_code=422, detail="account_number is required when setting up bank payout details.")
 
     if existing:
-        existing.account_holder_name = payload.account_holder_name.strip()
-        existing.bank_name = payload.bank_name.strip()
+        new_holder = payload.account_holder_name.strip()
+        new_bank = payload.bank_name.strip()
+        new_ifsc = payload.ifsc_code.strip().upper()
+        new_upi = payload.upi_vpa.strip() if payload.upi_vpa else None
+        new_linked = (
+            payload.razorpay_linked_account_id.strip() if payload.razorpay_linked_account_id else None
+        )
+        bank_details_changed = (
+            bool(payload.account_number)
+            or new_holder != existing.account_holder_name
+            or new_bank != existing.bank_name
+            or new_ifsc != existing.ifsc_code
+            or new_upi != existing.upi_vpa
+            or new_linked != existing.razorpay_linked_account_id
+        )
+        existing.account_holder_name = new_holder
+        existing.bank_name = new_bank
         if payload.account_number:
             existing.account_number_encrypted = encrypt_text(payload.account_number.strip())
             existing.account_number_masked = _mask_account_number(payload.account_number.strip())
-            if not is_theater_scoped(current_admin):
-                pass
-            else:
-                existing.kyc_status = "Pending"  # Re-verify on bank change
-        existing.ifsc_code = payload.ifsc_code.strip().upper()
-        existing.upi_vpa = payload.upi_vpa.strip() if payload.upi_vpa else None
-        existing.razorpay_linked_account_id = (
-            payload.razorpay_linked_account_id.strip() if payload.razorpay_linked_account_id else None
-        )
+        existing.ifsc_code = new_ifsc
+        existing.upi_vpa = new_upi
+        existing.razorpay_linked_account_id = new_linked
+        if bank_details_changed and is_theater_scoped(current_admin):
+            existing.kyc_status = "Pending"  # Re-verify on any bank or routing change
         if payload.settlement_enabled is not None:
             existing.settlement_enabled = payload.settlement_enabled
         if not is_theater_scoped(current_admin) and payload.platform_commission_percent is not None:

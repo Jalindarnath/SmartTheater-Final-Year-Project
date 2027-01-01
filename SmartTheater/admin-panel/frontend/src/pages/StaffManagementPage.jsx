@@ -4,9 +4,11 @@ import { adminApi } from '../services/api';
 import { ROLES, formatISTDateTime } from '../utils/formatters';
 import Modal from '../components/Modal';
 import Pagination from '../components/Pagination';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function StaffManagementPage() {
-  const [roleFilter, setRoleFilter] = useState('Support Staff');
+  const { isSuperAdmin } = useAuth();
+  const [roleFilter, setRoleFilter] = useState('');
   const [activeFilter, setActiveFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -20,17 +22,18 @@ export default function StaffManagementPage() {
 
   // Create Modal
   const [createOpen, setCreateOpen] = useState(false);
+  const defaultNewRole = isSuperAdmin ? ROLES.SUPPORT_STAFF : 'Booking Staff';
   const [createForm, setCreateForm] = useState({
     full_name: '',
     email: '',
     mobile: '',
     password: '',
-    role: ROLES.SUPPORT_STAFF,
+    role: defaultNewRole,
   });
 
   // Edit Modal
   const [editUser, setEditUser] = useState(null);
-  const [editForm, setEditForm] = useState({ full_name: '', mobile: '', role: ROLES.SUPPORT_STAFF, is_active: true, password: '' });
+  const [editForm, setEditForm] = useState({ full_name: '', mobile: '', role: defaultNewRole, is_active: true, password: '' });
   const [saving, setSaving] = useState(false);
 
   const loadStaff = useCallback(async () => {
@@ -177,9 +180,14 @@ export default function StaffManagementPage() {
           style={{ width: 'auto' }}
         >
           <option value="">All Roles</option>
-          <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>
-          <option value={ROLES.ADMINISTRATOR}>Administrator</option>
-          <option value={ROLES.CUSTOMER}>Customer</option>
+          <option value="Theater Admin">Theater Admin</option>
+          <option value="Theater Manager">Theater Manager</option>
+          <option value="Booking Staff">Booking Staff</option>
+          <option value="Ticket Validator">Ticket Validator</option>
+          {isSuperAdmin && <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>}
+          {isSuperAdmin && <option value={ROLES.ADMINISTRATOR}>Administrator</option>}
+          {isSuperAdmin && <option value="Super Admin">Super Admin</option>}
+          {isSuperAdmin && <option value={ROLES.CUSTOMER}>Customer</option>}
         </select>
 
         <select
@@ -272,8 +280,12 @@ export default function StaffManagementPage() {
             <div>
               <label htmlFor="create-staff-role" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Role *</label>
               <select id="create-staff-role" value={createForm.role} onChange={(e) => setCreateForm((f) => ({ ...f, role: e.target.value }))} className="input-field">
-                <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>
-                <option value={ROLES.ADMINISTRATOR}>Administrator</option>
+                <option value="Booking Staff">Booking Staff</option>
+                <option value="Ticket Validator">Ticket Validator</option>
+                <option value="Theater Manager">Theater Manager</option>
+                <option value="Theater Admin">Theater Admin</option>
+                {isSuperAdmin && <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>}
+                {isSuperAdmin && <option value={ROLES.ADMINISTRATOR}>Administrator</option>}
               </select>
             </div>
           </div>
@@ -302,9 +314,13 @@ export default function StaffManagementPage() {
             <div>
               <label htmlFor="edit-staff-role" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Role</label>
               <select id="edit-staff-role" value={editForm.role} onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value }))} className="input-field">
-                <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>
-                <option value={ROLES.ADMINISTRATOR}>Administrator</option>
-                <option value={ROLES.CUSTOMER}>Customer</option>
+                <option value="Booking Staff">Booking Staff</option>
+                <option value="Ticket Validator">Ticket Validator</option>
+                <option value="Theater Manager">Theater Manager</option>
+                <option value="Theater Admin">Theater Admin</option>
+                {isSuperAdmin && <option value={ROLES.SUPPORT_STAFF}>Support Staff</option>}
+                {isSuperAdmin && <option value={ROLES.ADMINISTRATOR}>Administrator</option>}
+                {isSuperAdmin && <option value={ROLES.CUSTOMER}>Customer</option>}
               </select>
             </div>
           </div>

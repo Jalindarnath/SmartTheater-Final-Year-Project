@@ -4,8 +4,10 @@ import { adminApi } from '../services/api';
 import { SEAT_TYPES } from '../utils/formatters';
 import Modal from '../components/Modal';
 import DiscoverTheatersModal from '../components/DiscoverTheatersModal';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function ScreenSeatManagementPage() {
+  const { isSuperAdmin } = useAuth();
   const [theaters, setTheaters] = useState([]);
   const [screens, setScreens] = useState([]);
   const [selectedScreenId, setSelectedScreenId] = useState('');
@@ -103,7 +105,7 @@ export default function ScreenSeatManagementPage() {
       });
       setStatusMsg(`Created theater '${created.name}'.`);
       setTheaterOpen(false);
-      setTheaterForm({ name: '', location: '', distance_km: '' });
+      setTheaterForm({ name: '', location: '', city: 'Nashik', distance_km: '' });
       await loadBase();
     } catch (err) {
       setErrorMsg(err.message || 'Failed to create theater.');
@@ -179,19 +181,23 @@ export default function ScreenSeatManagementPage() {
         <div>
           <h1 style={{ fontSize: '1.85rem', fontWeight: 800, marginBottom: '4px' }}>Screen & Seat Management</h1>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: 0 }}>
-            Manage cinema venues, screens, and physical seat tier layouts (Standard, Premium, Recliner).
+            Manage cinema venues, screens, and physical seat tier layouts (Silver, Gold, Platinum).
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setDiscoverOpen(true)} className="btn-navy">
-            <Globe size={15} />
-            <span>Discover & Import</span>
-          </button>
-          <button type="button" onClick={() => setTheaterOpen(true)} className="btn-outline">
-            <Plus size={15} />
-            <span>Add Theater</span>
-          </button>
+          {isSuperAdmin && (
+            <button type="button" onClick={() => setDiscoverOpen(true)} className="btn-navy">
+              <Globe size={15} />
+              <span>Discover & Import</span>
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button type="button" onClick={() => setTheaterOpen(true)} className="btn-outline">
+              <Plus size={15} />
+              <span>Add Theater</span>
+            </button>
+          )}
           <button type="button" onClick={() => setScreenOpen(true)} className="btn-teal">
             <Plus size={15} />
             <span>Add Screen</span>

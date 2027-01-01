@@ -398,3 +398,23 @@ input, select, textarea {
 .spin {
   animation: st-spin 0.8s linear infinite;
 }
+
+/* Shared form input class used by modal & review components */
+.input-field {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-medium);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-field:focus {
+  border-color: var(--teal-primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+.input-field::placeholder {
+  color: var(--text-dim);
+}

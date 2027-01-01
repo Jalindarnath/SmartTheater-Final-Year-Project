@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { formatINR } from '../utils/formatters';
+import { useAuth } from '../contexts/AuthContext';
 
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -23,6 +24,7 @@ function downloadBlob(blob, filename) {
 }
 
 export default function DashboardAnalyticsPage() {
+  const { isSuperAdmin } = useAuth();
   const [days, setDays] = useState(7);
   const [preset, setPreset] = useState('7d');
   const [data, setData] = useState(null);
@@ -37,7 +39,7 @@ export default function DashboardAnalyticsPage() {
 
   const buildRangeParams = useCallback(() => {
     const today = new Date();
-    const fmt = (dt) => dt.toISOString().slice(0, 10);
+    const fmt = (dt) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(dt);
     if (preset === 'today') {
       const d = fmt(today);
       return { start_date: d, end_date: d };
@@ -57,8 +59,8 @@ export default function DashboardAnalyticsPage() {
       const rangeParams = buildRangeParams();
       const [analyticsRes, modelRes, rulesRes] = await Promise.all([
         adminApi.getAnalytics(rangeParams),
-        adminApi.getModelMetrics().catch(() => null),
-        adminApi.getRules().catch(() => null),
+        isSuperAdmin ? adminApi.getModelMetrics().catch(() => null) : Promise.resolve(null),
+        isSuperAdmin ? adminApi.getRules().catch(() => null) : Promise.resolve(null),
       ]);
       setData(analyticsRes);
       setMetrics(modelRes);
@@ -71,7 +73,7 @@ export default function DashboardAnalyticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [buildRangeParams]);
+  }, [buildRangeParams, isSuperAdmin]);
 
   useEffect(() => {
     loadAll();
@@ -349,7 +351,8 @@ export default function DashboardAnalyticsPage() {
             )}
           </div>
 
-          {/* AI Classifier & Routing Rules Ops */}
+          {/* AI Classifier & Routing Rules Ops (Super Admin only) */}
+          {isSuperAdmin && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
             <div className="card" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -435,6 +438,7 @@ export default function DashboardAnalyticsPage() {
               </form>
             </div>
           </div>
+          )}
         </>
       )}
     </div>

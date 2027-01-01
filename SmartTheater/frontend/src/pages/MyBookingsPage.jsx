@@ -582,13 +582,14 @@ export default function MyBookingsPage() {
           <div className="card" style={{ maxWidth: '460px', width: '100%', padding: '28px' }}>
             <h2 style={{ fontSize: '1.35rem', marginBottom: '8px' }}>Cancel booking {cancelTarget.reference}?</h2>
             <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '16px', lineHeight: 1.5 }}>
-              Seats will be released immediately. For paid bookings, a refund request of{' '}
+              Seats will be released immediately. For paid bookings, a refund request (up to{' '}
               <strong>
                 {formatINR(Math.max(0, (cancelTarget.ticket_amount || 0) - (cancelTarget.discount_amount || 0)), {
                   alwaysShowPaise: true,
                 })}
-              </strong>{' '}
-              will be queued as <strong>Pending staff approval</strong> (convenience fee and GST are non-refundable).
+              </strong>
+              , calculated per the theater&apos;s cancellation policy &amp; refund percentage) will be queued as{' '}
+              <strong>Pending staff approval</strong> (convenience fee and GST are non-refundable).
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button type="button" className="btn-outline" disabled={cancelling} onClick={() => setCancelTarget(null)}>

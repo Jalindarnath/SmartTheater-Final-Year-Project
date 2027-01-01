@@ -136,7 +136,26 @@ export function BookingProvider({ children }) {
     setHasPaymentOrder(false);
   }, []);
 
-  const ticketSubtotal = +selectedSeats.reduce((sum, s) => sum + Number(s.price || 0), 0).toFixed(2);
+  const isWeekendIST = (() => {
+    const dtStr = selectedShow?.show_datetime;
+    if (!dtStr) return false;
+    try {
+      const wkDay = new Intl.DateTimeFormat('en-US', {
+        weekday: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date(dtStr));
+      return wkDay === 'Sat' || wkDay === 'Sun';
+    } catch {
+      return false;
+    }
+  })();
+  const weekendMultiplier = isWeekendIST
+    ? Number(selectedShow?.weekend_multiplier ?? 1.0) || 1.0
+    : 1.0;
+
+  const ticketSubtotal = +selectedSeats
+    .reduce((sum, s) => sum + +(Number(s.price || 0) * weekendMultiplier).toFixed(2), 0)
+    .toFixed(2);
   const feeRate = Number(selectedShow?.convenience_fee ?? 40.0);
   const gstRate = Number(selectedShow?.gst_rate ?? 0.18);
   const convenienceFee = selectedSeats.length > 0 ? +feeRate.toFixed(2) : 0.0;
@@ -158,6 +177,7 @@ export function BookingProvider({ children }) {
         activeLock,
         holdSecondsRemaining,
         formattedTimer,
+        weekendMultiplier,
         isHoldActive,
         holdExpired,
         hasPaymentOrder,

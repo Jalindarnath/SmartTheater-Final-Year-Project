@@ -474,13 +474,19 @@ export default function MovieDetailsPage() {
 
                   <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '12px 16px', marginBottom: '20px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Standard</span>
+                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Silver</span>
                       <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{formatINR(selectedShowObj.standard_price)}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Premium</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: selectedShowObj.platinum_price ? '6px' : 0 }}>
+                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Gold</span>
                       <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{formatINR(selectedShowObj.premium_price)}</span>
                     </div>
+                    {selectedShowObj.platinum_price > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Platinum</span>
+                        <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{formatINR(selectedShowObj.platinum_price)}</span>
+                      </div>
+                    )}
                   </div>
 
                   <button

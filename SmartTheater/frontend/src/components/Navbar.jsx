@@ -37,7 +37,7 @@ export default function Navbar() {
       return;
     }
     api.getNotifications().then(setNotifData).catch(() => {});
-  }, [user, userMenuOpen]);
+  }, [user, userMenuOpen, notifOpen]);
 
   useEffect(() => {
     if (!userMenuOpen) return undefined;
@@ -57,8 +57,8 @@ export default function Navbar() {
     };
   }, [userMenuOpen]);
 
-  const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
-  const isAdmin = user?.role === ROLES.ADMINISTRATOR;
+  const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR || user?.role === ROLES.SUPER_ADMIN;
+  const isAdmin = user?.role === ROLES.ADMINISTRATOR || user?.role === ROLES.SUPER_ADMIN;
   const isTheaterAdmin = user?.role === ROLES.THEATER_ADMIN;
 
   const handleLogout = async () => {
@@ -335,10 +335,25 @@ export default function Navbar() {
                           <div style={{ color: 'var(--text-dim)', padding: '6px 0' }}>No notifications yet.</div>
                         ) : (
                           notifData.items.slice(0, 6).map((n) => (
-                            <div key={n.id} style={{ padding: '5px 0', borderBottom: '1px solid var(--border-subtle)', opacity: n.is_read ? 0.7 : 1 }}>
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={async () => {
+                                if (!n.is_read) {
+                                  await api.markNotificationRead(n.id).catch(() => {});
+                                  api.getNotifications().then(setNotifData).catch(() => {});
+                                }
+                                if (n.link) {
+                                  setNotifOpen(false);
+                                  setUserMenuOpen(false);
+                                  navigate(n.link);
+                                }
+                              }}
+                              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '5px 0', borderBottom: '1px solid var(--border-subtle)', opacity: n.is_read ? 0.7 : 1, cursor: n.link || !n.is_read ? 'pointer' : 'default' }}
+                            >
                               <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{n.title}</div>
                               <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{n.message}</div>
-                            </div>
+                            </button>
                           ))
                         )}
                       </div>

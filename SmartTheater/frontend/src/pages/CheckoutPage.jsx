@@ -284,7 +284,7 @@ export default function CheckoutPage() {
                 className="badge-pill badge-warning"
                 style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}
               >
-                Hold expires in {formattedTimer}
+                Hold expires in {typeof formattedTimer === 'function' ? formattedTimer() : formattedTimer}
               </span>
             )}
           </div>

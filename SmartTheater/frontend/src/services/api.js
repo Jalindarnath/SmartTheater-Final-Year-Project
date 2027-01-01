@@ -125,7 +125,15 @@ async function parseErrorResponse(response) {
   });
 }
 
-const SKIP_401_PATHS = ['/auth/login', '/auth/register', '/auth/forgot-password', '/auth/reset-password'];
+const SKIP_401_PATHS = [
+  '/auth/login',
+  '/auth/customer/login',
+  '/auth/theater/login',
+  '/auth/super-admin/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
 
 async function executeFetch(endpoint, options = {}, { rawResponse = false } = {}) {
   const url = `${BASE_URL}${endpoint}`;

@@ -26,6 +26,7 @@ from app.api.dependencies import (
     is_theater_scoped,
     require_admin,
     require_staff,
+    require_super_admin,
 )
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -306,7 +307,12 @@ def list_staff_notifications(
     db: Session = Depends(get_db),
 ):
     """Staff/Admin: view safety escalation and SLA breach notifications."""
-    q = db.query(StaffNotification).order_by(StaffNotification.created_at.desc())
+    q = db.query(StaffNotification)
+    if is_theater_scoped(current_user):
+        q = q.join(SupportTicket, SupportTicket.id == StaffNotification.ticket_id).filter(
+            SupportTicket.theater_id == current_user.theater_id
+        )
+    q = q.order_by(StaffNotification.created_at.desc())
     if unread_only:
         q = q.filter(StaffNotification.is_read == False)
     items = q.limit(100).all()
@@ -541,12 +547,30 @@ def update_ticket_compat(
                 .filter(
                     User.id == payload.assigned_staff_id,
                     User.is_active == True,
-                    User.role.in_([UserRole.support_staff, UserRole.admin]),
+                    User.role.in_([
+                        UserRole.support_staff,
+                        UserRole.admin,
+                        UserRole.super_admin,
+                        UserRole.theater_admin,
+                        UserRole.theater_manager,
+                    ]),
                 )
                 .first()
             )
             if not assignee:
-                raise HTTPException(status_code=422, detail="assigned_staff_id must be an active Support Staff or Administrator user.")
+                raise HTTPException(
+                    status_code=422,
+                    detail="assigned_staff_id must be an active Support Staff, Manager, or Admin user.",
+                )
+            if (
+                assignee.role in (UserRole.theater_admin, UserRole.theater_manager)
+                and ticket.theater_id
+                and assignee.theater_id != ticket.theater_id
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot assign a ticket to staff belonging to another theater.",
+                )
             ticket.assigned_staff_id = assignee.id
     if payload.staff_response is not None:
         ticket.staff_response = payload.staff_response
@@ -602,7 +626,14 @@ async def staff_tickets_websocket(websocket: WebSocket):
             return
 
         user = db.query(User).filter(User.id == payload["sub"], User.is_active == True).first()
-        if not user or user.role not in (UserRole.support_staff, UserRole.admin):
+        allowed_ws_roles = (
+            UserRole.support_staff,
+            UserRole.admin,
+            UserRole.super_admin,
+            UserRole.theater_admin,
+            UserRole.theater_manager,
+        )
+        if not user or user.role not in allowed_ws_roles:
             await websocket.close(code=1008)
             return
         expected_tv = int(getattr(user, "token_version", 1) or 1)
@@ -612,10 +643,15 @@ async def staff_tickets_websocket(websocket: WebSocket):
             return
         user_name = user.full_name
         user_role = user.role.value
+        ws_theater_id = (
+            user.theater_id
+            if user.role in (UserRole.theater_admin, UserRole.theater_manager)
+            else None
+        )
     finally:
         db.close()
 
-    await ticket_ws_manager.connect(websocket)
+    await ticket_ws_manager.connect(websocket, theater_id=ws_theater_id)
     try:
         await websocket.send_json({"event": "connected", "user": user_name, "role": user_role})
         while True:
@@ -632,7 +668,7 @@ async def staff_tickets_websocket(websocket: WebSocket):
 
 @admin_ml_router.get("/model/metrics")
 def admin_model_metrics(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
     metrics = get_current_metrics()
@@ -648,7 +684,7 @@ def admin_model_metrics(
 @admin_ml_router.get("/feedback/export")
 def admin_export_feedback(
     format: str = Query("csv", pattern=r"^(csv|jsonl)$"),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
     rows = db.query(FeedbackLog).order_by(FeedbackLog.created_at.asc()).all()
@@ -701,7 +737,7 @@ def admin_export_feedback(
 
 @admin_ml_router.post("/model/retrain")
 def admin_retrain_model(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
     """
@@ -731,7 +767,7 @@ def admin_retrain_model(
 
 @admin_ml_router.get("/rules")
 def admin_get_rules(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
     rules = load_rules()
@@ -759,7 +795,7 @@ def admin_get_rules(
 @admin_ml_router.put("/rules")
 def admin_update_rules(
     payload: RulesUpdateRequest,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
     updates: dict[str, Any] = {}

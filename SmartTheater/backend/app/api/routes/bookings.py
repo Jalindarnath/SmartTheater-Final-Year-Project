@@ -3,6 +3,7 @@ Booking routes: create (requires Redis locks), payment-order, e-ticket, list/fil
 """
 
 import hashlib
+import html as html_lib
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
@@ -1112,9 +1113,20 @@ def download_booking_receipt(
     if format == "json":
         return invoice_data
 
-    seats_str = ", ".join(invoice_data["seats"]) or "—"
+    seats_str = html_lib.escape(", ".join(invoice_data["seats"]) or "—")
+    esc_theater = html_lib.escape(str(resp.theater_name or "SmartTheater"))
+    esc_ref = html_lib.escape(str(booking.reference or ""))
+    esc_inv = html_lib.escape(str(invoice_data["invoice_no"] or ""))
+    esc_movie = html_lib.escape(str(resp.movie_title or "—"))
+    esc_screen = html_lib.escape(str(resp.screen_number or "—"))
+    esc_channel = html_lib.escape(str(resp.booking_source or "").upper())
+    esc_status = html_lib.escape(str(resp.status or ""))
+    esc_qr = html_lib.escape(str(booking.qr_token or "—"))
+    esc_pay_status = html_lib.escape(str(invoice_data["payment_status"] or "—"))
+    esc_pay_method = html_lib.escape(str(booking.payment_method or "—"))
+    esc_email = html_lib.escape(str(booking.contact_email or ""))
     html = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Receipt {booking.reference}</title>
+<html lang="en"><head><meta charset="utf-8"><title>Receipt {esc_ref}</title>
 <style>
   body{{font-family:Segoe UI,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:32px;}}
   .card{{max-width:640px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;}}
@@ -1123,19 +1135,19 @@ def download_booking_receipt(
   h1{{margin:0 0 4px;font-size:22px;}} .muted{{color:#64748b;font-size:13px;}}
   @media print{{body{{background:#fff;padding:0;}}.noprint{{display:none;}}}}
 </style></head><body><div class="card">
-  <h1>{resp.theater_name or 'SmartTheater'}</h1>
-  <div class="muted">Tax Receipt · Invoice {invoice_data['invoice_no']} · Ref {booking.reference}</div>
+  <h1>{esc_theater}</h1>
+  <div class="muted">Tax Receipt · Invoice {esc_inv} · Ref {esc_ref}</div>
   <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">
-  <div class="row"><span>Movie</span><strong>{resp.movie_title or '—'}</strong></div>
-  <div class="row"><span>Screen / Seats</span><strong>Screen {resp.screen_number or '—'} · {seats_str}</strong></div>
-  <div class="row"><span>Channel / Status</span><strong>{resp.booking_source.upper()} · {resp.status}</strong></div>
-  <div class="row"><span>QR Token</span><code>{booking.qr_token or '—'}</code></div>
+  <div class="row"><span>Movie</span><strong>{esc_movie}</strong></div>
+  <div class="row"><span>Screen / Seats</span><strong>Screen {esc_screen} · {seats_str}</strong></div>
+  <div class="row"><span>Channel / Status</span><strong>{esc_channel} · {esc_status}</strong></div>
+  <div class="row"><span>QR Token</span><code>{esc_qr}</code></div>
   <div class="row"><span>Ticket Subtotal</span><span>₹{booking.ticket_amount:.2f}</span></div>
   <div class="row"><span>Convenience Fee</span><span>₹{booking.convenience_fee:.2f}</span></div>
   <div class="row"><span>GST</span><span>₹{booking.gst_amount:.2f}</span></div>
   <div class="row"><span>Discount</span><span>- ₹{booking.discount_amount:.2f}</span></div>
   <div class="row total"><span>Total Paid</span><span>₹{booking.total_amount:.2f}</span></div>
-  <div class="muted" style="margin-top:12px;">Payment: {invoice_data['payment_status'] or '—'} ({booking.payment_method or '—'}) · Email: {booking.contact_email}</div>
+  <div class="muted" style="margin-top:12px;">Payment: {esc_pay_status} ({esc_pay_method}) · Email: {esc_email}</div>
   <button class="noprint" onclick="window.print()" style="margin-top:18px;padding:10px 18px;background:#0f766e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:700;">Print / Save PDF</button>
 </div></body></html>"""
     return HTMLResponse(
@@ -1201,8 +1213,13 @@ def reschedule_booking(
         raise HTTPException(status_code=409, detail="Bookings can only be rescheduled within the same theater.")
     if old_show and new_show.movie_id != old_show.movie_id:
         raise HTTPException(status_code=409, detail="Bookings can only be rescheduled for the same movie.")
-    if _ensure_utc(new_show.show_datetime) <= datetime.now(timezone.utc):
+    now_resched = datetime.now(timezone.utc)
+    if _ensure_utc(new_show.show_datetime) <= now_resched:
         raise HTTPException(status_code=422, detail="Target show must be in the future.")
+    if getattr(new_show, "booking_open_at", None) and now_resched < _ensure_utc(new_show.booking_open_at):
+        raise HTTPException(status_code=409, detail="Booking has not opened yet for the target show.")
+    if getattr(new_show, "booking_close_at", None) and now_resched > _ensure_utc(new_show.booking_close_at):
+        raise HTTPException(status_code=409, detail="Booking window has closed for the target show.")
 
     new_seat_ids = sorted(set(payload.new_seat_ids))
     if len(new_seat_ids) != len(booking.items):
@@ -1228,6 +1245,37 @@ def reschedule_booking(
     if taken:
         raise HTTPException(status_code=409, detail=f"Target seats are not available: {', '.join(taken)}")
 
+    # Guard against stealing seats currently locked in Redis by another checkout
+    try:
+        active_locks = seat_lock_service.get_locked_seat_labels(new_show.id)
+    except seat_lock_service.RedisUnavailableError:
+        active_locks = {}
+    locked_by_others = [
+        seat_map[ss.seat_id].seat_label
+        for ss in new_show_seats
+        if active_locks.get(seat_map[ss.seat_id].seat_label) not in (None, current_user.id)
+    ]
+    if locked_by_others:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Target seats are currently held by another customer: {', '.join(locked_by_others)}",
+        )
+
+    # Compute effective target price (including weekend multiplier) and block unpaid tier upgrades
+    ist_new_dt = _ensure_utc(new_show.show_datetime).astimezone(ZoneInfo("Asia/Kolkata"))
+    new_wk_mult = float(getattr(new_show, "weekend_multiplier", 1.0) or 1.0) if ist_new_dt.weekday() in (5, 6) else 1.0
+    new_ticket_total = round(sum(round(ss.price * new_wk_mult, 2) for ss in new_show_seats), 2)
+    old_ticket_total = round(float(booking.ticket_amount or 0.0), 2)
+    if new_ticket_total > old_ticket_total + 0.01:
+        diff = round(new_ticket_total - old_ticket_total, 2)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Cannot reschedule to higher-priced seats/show (+₹{diff:.2f}) without additional payment. "
+                "Please choose equal-priced seats or cancel and rebook."
+            ),
+        )
+
     # Release old seats
     if old_show:
         old_seat_ids = [i.seat_id for i in booking.items]
@@ -1237,10 +1285,11 @@ def reschedule_booking(
             ShowSeat.booked_by_booking_id == booking.id,
         ).update({ShowSeat.status: ShowSeatStatus.available, ShowSeat.booked_by_booking_id: None}, synchronize_session=False)
 
-    # Replace booking items & book new seats
+    # Replace booking items & book new seats with effective prices
     db.query(BookingItem).filter(BookingItem.booking_id == booking.id).delete(synchronize_session=False)
     for ss in new_show_seats:
         seat = seat_map[ss.seat_id]
+        eff_price = round(ss.price * new_wk_mult, 2)
         ss.status = ShowSeatStatus.booked
         ss.booked_by_booking_id = booking.id
         db.add(BookingItem(
@@ -1249,7 +1298,7 @@ def reschedule_booking(
             seat_id=seat.id,
             seat_label=seat.seat_label,
             seat_type=seat.seat_type.value,
-            price=ss.price,
+            price=eff_price,
         ))
 
     notify_user(
@@ -1605,6 +1654,14 @@ def create_counter_booking(
     show_theater_id = show.screen.theater_id if show.screen else None
     assert_theater_access(current_staff, show_theater_id)
 
+    now_utc = datetime.now(timezone.utc)
+    if _ensure_utc(show.show_datetime) <= now_utc:
+        raise HTTPException(status_code=409, detail="Cannot sell tickets for a show that has already started.")
+    if getattr(show, "booking_open_at", None) and now_utc < _ensure_utc(show.booking_open_at):
+        raise HTTPException(status_code=409, detail="Ticket sales have not opened for this show yet.")
+    if getattr(show, "booking_close_at", None) and now_utc > _ensure_utc(show.booking_close_at):
+        raise HTTPException(status_code=409, detail="Ticket sales have closed for this show.")
+
     seat_ids = sorted(set(payload.seat_ids))
     show_seats = (
         db.execute(
@@ -1630,6 +1687,21 @@ def create_counter_booking(
             status_code=409,
             detail=f"Seats are already booked, locked, or blocked: {', '.join(unavailable)}",
         )
+    # Also verify no active Redis hold exists before committing counter sale
+    try:
+        active_locks = seat_lock_service.get_locked_seat_labels(show.id)
+    except seat_lock_service.RedisUnavailableError:
+        active_locks = {}
+    redis_held = [
+        seat_map[ss.seat_id].seat_label
+        for ss in show_seats
+        if active_locks.get(seat_map[ss.seat_id].seat_label) is not None
+    ]
+    if redis_held:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Seats are temporarily held by online checkout: {', '.join(redis_held)}",
+        )
 
     ist_show_dt = _ensure_utc(show.show_datetime).astimezone(ZoneInfo("Asia/Kolkata"))
     wk_mult = float(getattr(show, "weekend_multiplier", 1.0) or 1.0) if ist_show_dt.weekday() in (5, 6) else 1.0
@@ -1642,21 +1714,30 @@ def create_counter_booking(
         ticket_amount += eff_price
         seat_price_map[ss.seat_id] = (eff_price, seat.seat_type.value, seat.seat_label)
 
-    now_utc = datetime.now(timezone.utc)
     discount_code_obj = None
     discount_amount = 0.0
     if payload.discount_code:
         code_str = payload.discount_code.strip().upper()
-        discount_code_obj = (
-            db.query(DiscountCode)
-            .filter(DiscountCode.code == code_str, DiscountCode.is_active == True)
-            .with_for_update()
-            .first()
+        dc_q = db.query(DiscountCode).filter(
+            DiscountCode.code == code_str,
+            DiscountCode.is_active == True,
         )
+        if show_theater_id:
+            dc_q = dc_q.filter(or_(DiscountCode.theater_id == show_theater_id, DiscountCode.theater_id.is_(None)))
+        discount_code_obj = dc_q.with_for_update().first()
         if not discount_code_obj:
             raise HTTPException(status_code=400, detail="Invalid or inactive discount code.")
-        if discount_code_obj.theater_id and show_theater_id and discount_code_obj.theater_id != show_theater_id:
-            raise HTTPException(status_code=400, detail="Discount code is not valid for this theater.")
+        if discount_code_obj.valid_from and now_utc < _ensure_utc(discount_code_obj.valid_from):
+            raise HTTPException(status_code=400, detail="Discount code is not yet active.")
+        if discount_code_obj.valid_until and now_utc > _ensure_utc(discount_code_obj.valid_until):
+            raise HTTPException(status_code=400, detail="Discount code has expired.")
+        if discount_code_obj.usage_limit is not None and discount_code_obj.times_used >= discount_code_obj.usage_limit:
+            raise HTTPException(status_code=400, detail="Discount code usage limit reached.")
+        if discount_code_obj.min_booking_amount and ticket_amount < discount_code_obj.min_booking_amount:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Minimum booking amount ₹{discount_code_obj.min_booking_amount:.2f} required for this code.",
+            )
         if discount_code_obj.discount_percent:
             discount_amount = round(ticket_amount * (discount_code_obj.discount_percent / 100.0), 2)
             if discount_code_obj.max_discount is not None:

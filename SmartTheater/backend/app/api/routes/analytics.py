@@ -359,15 +359,21 @@ def _compute_analytics(
 
     # AI triage accuracy, staff correction rate, and accuracy trend
     reviewed_tickets = (
-        db.query(SupportTicket)
-        .filter(SupportTicket.confirmed_category.isnot(None))
-        .all()
+        _tk_filter(
+            db.query(SupportTicket)
+            .filter(SupportTicket.confirmed_category.isnot(None))
+        ).all()
     )
     reviewed_ids = {t.id for t in reviewed_tickets}
     matching_count = sum(1 for t in reviewed_tickets if t.confirmed_category == t.category)
     corrected_count = sum(1 for t in reviewed_tickets if t.confirmed_category != t.category)
 
-    feedback_rows = db.query(FeedbackLog).all()
+    fb_q = db.query(FeedbackLog)
+    if theater_id:
+        fb_q = fb_q.join(SupportTicket, SupportTicket.id == FeedbackLog.ticket_id).filter(
+            SupportTicket.theater_id == theater_id
+        )
+    feedback_rows = fb_q.all()
     extra_feedback = [fb for fb in feedback_rows if fb.ticket_id not in reviewed_ids]
     reviewed_count = len(reviewed_tickets) + len(extra_feedback)
     matching_count += sum(
@@ -471,13 +477,14 @@ def _compute_analytics(
     ]
 
     # Per-movie distinct booking & revenue stats
-    movie_rows = (
+    movie_q = (
         db.query(
             Movie,
             func.count(func.distinct(Booking.id)),
             func.sum(BookingItem.price),
         )
         .join(Show, Show.movie_id == Movie.id)
+        .join(Screen, Screen.id == Show.screen_id)
         .join(BookingItem, BookingItem.show_id == Show.id)
         .join(Booking, Booking.id == BookingItem.booking_id)
         .join(Payment, Payment.booking_id == Booking.id)
@@ -487,25 +494,29 @@ def _compute_analytics(
             Booking.created_at >= start,
             Booking.created_at <= end,
         )
-        .group_by(Movie.id)
-        .all()
     )
+    if theater_id:
+        movie_q = movie_q.filter(Screen.theater_id == theater_id)
+    movie_rows = movie_q.group_by(Movie.id).all()
     movie_stats = []
     for movie, booking_count, revenue in movie_rows:
-        m_total = (
+        m_total_q = (
             db.query(func.count(ShowSeat.id))
             .join(Show, Show.id == ShowSeat.show_id)
+            .join(Screen, Screen.id == Show.screen_id)
             .filter(Show.movie_id == movie.id)
-            .scalar()
-            or 0
         )
-        m_booked = (
+        m_booked_q = (
             db.query(func.count(ShowSeat.id))
             .join(Show, Show.id == ShowSeat.show_id)
+            .join(Screen, Screen.id == Show.screen_id)
             .filter(Show.movie_id == movie.id, ShowSeat.status == ShowSeatStatus.booked)
-            .scalar()
-            or 0
         )
+        if theater_id:
+            m_total_q = m_total_q.filter(Screen.theater_id == theater_id)
+            m_booked_q = m_booked_q.filter(Screen.theater_id == theater_id)
+        m_total = m_total_q.scalar() or 0
+        m_booked = m_booked_q.scalar() or 0
         m_rev = float(revenue or 0.0)
         movie_stats.append({
             "movie_id": movie.id,

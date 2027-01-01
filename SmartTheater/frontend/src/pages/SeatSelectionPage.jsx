@@ -133,11 +133,12 @@ export default function SeatSelectionPage() {
     };
   }, [showId, selectedShow?.id, selectedMovie, setSelectedMovie, setSelectedShow]);
 
-  // Group seats by tier (standard vs premium) and row_label
-  const { standardRows, premiumRows, standardPrice, premiumPrice } = useMemo(() => {
+  // Group seats by tier (Silver / Gold / Platinum) and row_label
+  const { standardRows, premiumRows, platinumRows, standardPrice, premiumPrice, platinumPrice, weekendMultiplier } = useMemo(() => {
     const rowMap = new Map();
     let stdPrice = null;
     let premPrice = null;
+    let platPrice = null;
 
     for (const s of seats) {
       if (!rowMap.has(s.row_label)) {
@@ -148,8 +149,9 @@ export default function SeatSelectionPage() {
         });
       }
       rowMap.get(s.row_label).seats.push(s);
-      if (s.seat_type === 'premium' && premPrice === null) premPrice = s.price;
-      if (s.seat_type !== 'premium' && stdPrice === null) stdPrice = s.price;
+      if (s.seat_type === 'recliner' && platPrice === null) platPrice = s.price;
+      else if (s.seat_type === 'premium' && premPrice === null) premPrice = s.price;
+      else if (s.seat_type !== 'premium' && s.seat_type !== 'recliner' && stdPrice === null) stdPrice = s.price;
     }
 
     const sortedRows = Array.from(rowMap.values())
@@ -159,11 +161,26 @@ export default function SeatSelectionPage() {
         seats: [...entry.seats].sort((a, b) => Number(a.col_number) - Number(b.col_number)),
       }));
 
+    const isWknd = (() => {
+      const dtStr = selectedShow?.show_datetime;
+      if (!dtStr) return false;
+      try {
+        const wkDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(dtStr));
+        return wkDay === 'Sat' || wkDay === 'Sun';
+      } catch {
+        return false;
+      }
+    })();
+    const mult = isWknd ? Number(selectedShow?.weekend_multiplier ?? 1.0) || 1.0 : 1.0;
+
     return {
-      standardRows: sortedRows.filter((r) => r.seatType !== 'premium'),
+      standardRows: sortedRows.filter((r) => r.seatType !== 'premium' && r.seatType !== 'recliner'),
       premiumRows: sortedRows.filter((r) => r.seatType === 'premium'),
-      standardPrice: stdPrice ?? selectedShow?.standard_price ?? 0,
-      premiumPrice: premPrice ?? selectedShow?.premium_price ?? 0,
+      platinumRows: sortedRows.filter((r) => r.seatType === 'recliner'),
+      standardPrice: +((stdPrice ?? selectedShow?.standard_price ?? 0) * mult).toFixed(2),
+      premiumPrice: +((premPrice ?? selectedShow?.premium_price ?? 0) * mult).toFixed(2),
+      platinumPrice: +((platPrice ?? selectedShow?.platinum_price ?? 0) * mult).toFixed(2),
+      weekendMultiplier: mult,
     };
   }, [seats, selectedShow]);
 
@@ -473,8 +490,14 @@ export default function SeatSelectionPage() {
               </div>
             ) : (
               <>
-                {renderRowGroup(standardRows, `STANDARD · ${formatINR(standardPrice)}`)}
-                {renderRowGroup(premiumRows, `PREMIUM · ${formatINR(premiumPrice)}`)}
+                {weekendMultiplier > 1 && (
+                  <div style={{ textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: 'var(--warning-text, #f59e0b)', marginBottom: '12px' }}>
+                    Weekend pricing active ({weekendMultiplier}× multiplier included below)
+                  </div>
+                )}
+                {renderRowGroup(standardRows, `SILVER · ${formatINR(standardPrice)}`)}
+                {renderRowGroup(premiumRows, `GOLD · ${formatINR(premiumPrice)}`)}
+                {renderRowGroup(platinumRows, `PLATINUM · ${formatINR(platinumPrice)}`)}
               </>
             )}
 

@@ -443,7 +443,7 @@ def import_discovered_theaters(
                             id=str(uuid.uuid4()),
                             screen_id=sc.id,
                             row_label=r_label,
-                            seat_number=c_num,
+                            col_number=c_num,
                             seat_label=f"{r_label}{c_num}",
                             seat_type=stype,
                         )

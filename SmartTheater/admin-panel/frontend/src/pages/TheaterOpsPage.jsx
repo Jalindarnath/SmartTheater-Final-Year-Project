@@ -38,12 +38,9 @@ export default function TheaterOpsPage() {
   const [policy, setPolicy] = useState(null);
   const [blackouts, setBlackouts] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
-  const [closingDate, setClosingDate] = useState(new Date().toISOString().slice(0, 10));
-  const [closingReport, setClosingReport] = useState(null);
-  const [opsStatus, setOpsStatus] = useState(null);
-  const [payoutInfo, setPayoutInfo] = useState(null);
-  const [settlements, setSettlements] = useState([]);
-  const [bankForm, setBankForm] = useState({
+  const getTodayIST = () =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const emptyBankForm = {
     account_holder_name: '',
     bank_name: '',
     account_number: '',
@@ -52,15 +49,21 @@ export default function TheaterOpsPage() {
     razorpay_linked_account_id: '',
     platform_commission_percent: 0,
     settlement_enabled: true,
-  });
+  };
+  const [closingDate, setClosingDate] = useState(getTodayIST);
+  const [closingReport, setClosingReport] = useState(null);
+  const [opsStatus, setOpsStatus] = useState(null);
+  const [payoutInfo, setPayoutInfo] = useState(null);
+  const [settlements, setSettlements] = useState([]);
+  const [bankForm, setBankForm] = useState(emptyBankForm);
 
   const [boForm, setBoForm] = useState({
     blackout_type: 'holiday',
     title: '',
     reason: '',
     screen_id: '',
-    start_date: new Date().toISOString().slice(0, 10),
-    end_date: new Date().toISOString().slice(0, 10),
+    start_date: getTodayIST(),
+    end_date: getTodayIST(),
   });
   const [annForm, setAnnForm] = useState({ title: '', message: '', badge: 'Offer' });
 
@@ -106,6 +109,17 @@ export default function TheaterOpsPage() {
           razorpay_linked_account_id: payRes.account.razorpay_linked_account_id || '',
           platform_commission_percent: payRes.account.platform_commission_percent ?? 0,
           settlement_enabled: payRes.account.settlement_enabled !== false,
+        });
+      } else {
+        setBankForm({
+          account_holder_name: '',
+          bank_name: '',
+          account_number: '',
+          ifsc_code: '',
+          upi_vpa: '',
+          razorpay_linked_account_id: '',
+          platform_commission_percent: 0,
+          settlement_enabled: true,
         });
       }
       if (isSuperAdmin) {
@@ -437,7 +451,24 @@ export default function TheaterOpsPage() {
                       </div>
                       <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>{ann.message}</div>
                     </div>
-                    <button type="button" className="btn-outline" onClick={async () => { await adminApi.deleteAnnouncement(ann.id); loadAll(); }} style={{ padding: '6px', color: '#ef4444', alignSelf: 'start' }}>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true); setErrorMsg(''); setMsg('');
+                        try {
+                          await adminApi.deleteAnnouncement(ann.id);
+                          setMsg('Announcement deleted.');
+                          await loadAll();
+                        } catch (err) {
+                          setErrorMsg(err.message || 'Could not delete announcement.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      style={{ padding: '6px', color: '#ef4444', alignSelf: 'start' }}
+                    >
                       <Trash2 size={14} />
                     </button>
                   </div>
@@ -495,10 +526,18 @@ export default function TheaterOpsPage() {
                       type="button"
                       className="btn-outline"
                       style={{ padding: '4px 10px', fontSize: '0.75rem', color: '#10b981' }}
+                      disabled={busy}
                       onClick={async () => {
-                        await adminApi.updatePayoutKyc(selectedTheaterId, 'Verified');
-                        setMsg('Payout KYC verified.');
-                        await loadAll();
+                        setBusy(true); setErrorMsg(''); setMsg('');
+                        try {
+                          await adminApi.updatePayoutKyc(selectedTheaterId, 'Verified');
+                          setMsg('Payout KYC verified.');
+                          await loadAll();
+                        } catch (err) {
+                          setErrorMsg(err.message || 'Could not verify payout KYC.');
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                     >
                       Verify KYC

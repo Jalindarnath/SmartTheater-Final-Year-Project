@@ -101,24 +101,27 @@ class TicketWebSocketManager:
     """Manages active staff WebSocket connections for live queue notifications."""
 
     def __init__(self) -> None:
-        self._connections: list[WebSocket] = []
+        self._connections: dict[WebSocket, Optional[str]] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
-    async def connect(self, websocket: WebSocket) -> None:
+    async def connect(self, websocket: WebSocket, theater_id: Optional[str] = None) -> None:
         await websocket.accept()
-        self._connections.append(websocket)
+        self._connections[websocket] = theater_id
         try:
             self._loop = asyncio.get_running_loop()
         except RuntimeError:
             pass
 
     def disconnect(self, websocket: WebSocket) -> None:
-        if websocket in self._connections:
-            self._connections.remove(websocket)
+        self._connections.pop(websocket, None)
 
     async def broadcast(self, event: dict[str, Any]) -> None:
         dead: list[WebSocket] = []
-        for ws in list(self._connections):
+        event_tid = event.get("theater_id")
+        for ws, ws_tid in list(self._connections.items()):
+            # Theater-scoped sockets only receive events matching their exact theater_id
+            if ws_tid is not None and event_tid != ws_tid:
+                continue
             try:
                 await ws.send_json(event)
             except Exception:
@@ -440,6 +443,7 @@ def create_ticket_with_pipeline(
         "category": ticket.category.value if ticket.category else None,
         "department": ticket.assigned_department,
         "safety_critical": ticket.safety_critical,
+        "theater_id": ticket.theater_id,
     }
     ticket_ws_manager.broadcast_from_sync(ws_event)
 
@@ -527,6 +531,7 @@ def transition_ticket_status(
         "reference": ticket.reference,
         "status": ticket.status.value,
         "priority": ticket.priority.value,
+        "theater_id": ticket.theater_id,
     })
     return ticket
 

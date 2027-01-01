@@ -456,7 +456,10 @@ export default function SupportPage() {
                       <button
                         key={st}
                         type="button"
-                        onClick={() => setHistoryStatusFilter(st)}
+                        onClick={() => {
+                          setHistoryStatusFilter(st);
+                          setHistoryPage(1);
+                        }}
                         style={{
                           padding: '5px 11px',
                           borderRadius: 'var(--radius-full)',

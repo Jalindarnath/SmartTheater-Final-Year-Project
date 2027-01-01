@@ -20,7 +20,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { formatISTDateTime } from '../utils/formatters';
 
 const DEFAULT_CITIES = ['Nashik', 'Pune', 'Mumbai', 'Nagpur', 'Chhatrapati Sambhajinagar', 'Delhi NCR', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata'];
-const LANGUAGES = ['English', 'Hindi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
+const LANGUAGES = ['English', 'Hindi', 'Marathi', 'Japanese', 'Tamil', 'Telugu', 'Kannada'];
 const GENRE_OPTIONS = ['Sci-Fi', 'Action', 'Thriller', 'Drama', 'Romance', 'Adventure', 'Mystery', 'Comedy'];
 
 export default function ProfilePage() {
@@ -134,7 +134,7 @@ export default function ProfilePage() {
       const saved = await api.updateMyPreferences(prefs);
       setPrefs(saved);
       if (saved?.preferred_city) {
-        setCity(saved.preferred_city);
+        setCity(saved.preferred_city, { skipPersist: true });
       }
       showNotice('Cinema and notification preferences saved.');
     } catch (err) {
