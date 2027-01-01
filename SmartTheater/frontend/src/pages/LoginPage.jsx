@@ -13,6 +13,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [portalMode, setPortalMode] = useState('customer');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState(null);
@@ -43,7 +44,7 @@ export default function LoginPage() {
     setErrorBanner(null);
     setSubmitting(true);
     try {
-      const loggedIn = await login(email.trim(), password);
+      const loggedIn = await login(email.trim(), password, { portal: portalMode });
       redirectAfterAuth(loggedIn);
     } catch (err) {
       setErrorBanner({
@@ -94,6 +95,31 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: 'var(--radius-md)' }}>
+            {[
+              { key: 'customer', label: 'Customer Login' },
+              { key: 'support', label: 'Support Staff' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => { setPortalMode(tab.key); setErrorBanner(null); }}
+                style={{
+                  flex: 1,
+                  padding: '7px 10px',
+                  fontSize: '0.82rem',
+                  fontWeight: portalMode === tab.key ? 700 : 500,
+                  borderRadius: 'var(--radius-sm)',
+                  background: portalMode === tab.key ? 'var(--bg-card)' : 'transparent',
+                  color: portalMode === tab.key ? 'var(--text-main)' : 'var(--text-muted)',
+                  border: portalMode === tab.key ? '1px solid var(--border-subtle)' : '1px solid transparent',
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           {errorBanner && (
             <div
               role="alert"

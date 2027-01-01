@@ -206,6 +206,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  customerLogin: (email, password) =>
+    request('/auth/customer/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
   register: (payload) =>
     request('/auth/register', {
       method: 'POST',

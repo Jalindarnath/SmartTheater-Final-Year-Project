@@ -94,11 +94,22 @@ export function AuthProvider({ children }) {
     };
   }, [clearSession]);
 
-  const login = async (email, password) => {
-    const res = await api.login(email, password);
+  const login = async (email, password, { portal = 'customer' } = {}) => {
+    const res = portal === 'support'
+      ? await api.login(email, password)
+      : await api.customerLogin(email, password);
+    const rawUser = res.user || res;
+    if (portal === 'support' && rawUser.role !== ROLES.SUPPORT_STAFF) {
+      setStoredToken(res.access_token);
+      try { await api.logout(); } catch { /* ignore */ }
+      setStoredToken(null);
+      const err = new Error('Support Desk login accepts Support Staff accounts only. Use Theater or Super Admin Login for admin portals.');
+      err.status = 403;
+      throw err;
+    }
     setStoredToken(res.access_token);
     setToken(res.access_token);
-    const normalized = normalizeUser(res.user || res);
+    const normalized = normalizeUser(rawUser);
     setUser(normalized);
     return normalized;
   };
@@ -140,7 +151,18 @@ export function AuthProvider({ children }) {
     ? async (personaKey) => {
         const persona = DEV_PERSONAS?.[personaKey];
         if (!persona) return null;
-        return login(persona.email, persona.password);
+        if (persona.role === ROLES.SUPPORT_STAFF) {
+          return login(persona.email, persona.password, { portal: 'support' });
+        }
+        if (persona.role === ROLES.ADMINISTRATOR) {
+          const res = await api.login(persona.email, persona.password);
+          setStoredToken(res.access_token);
+          setToken(res.access_token);
+          const normalized = normalizeUser(res.user || res);
+          setUser(normalized);
+          return normalized;
+        }
+        return login(persona.email, persona.password, { portal: 'customer' });
       }
     : undefined;
 

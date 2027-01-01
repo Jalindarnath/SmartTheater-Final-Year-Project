@@ -24,7 +24,9 @@ import {
   QrCode,
   Ticket,
   SlidersHorizontal,
+  Bell,
 } from 'lucide-react';
+import { adminApi } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { ROLES, SUPER_ADMIN_ROLES } from '../utils/formatters';
@@ -92,6 +94,13 @@ export default function AdminLayout({ children }) {
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifData, setNotifData] = useState({ unread_count: 0, items: [] });
+
+  React.useEffect(() => {
+    if (!user) return;
+    adminApi.getNotifications().then(setNotifData).catch(() => {});
+  }, [user, notifOpen]);
 
   const handleLogout = async () => {
     const goSuper = isSuperAdmin;
@@ -245,13 +254,57 @@ export default function AdminLayout({ children }) {
             >
               {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
-            <span className="badge-pill badge-teal">Administrator</span>
+            <span className="badge-pill badge-teal">{user?.role || 'Administrator'}</span>
             <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Shared FastAPI + PostgreSQL Backend
+              {isSuperAdmin ? 'Platform-Wide Access' : (myTheater?.name || 'Theater-Isolated Workspace')}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              className="btn-outline"
+              style={{ padding: '7px 10px', fontSize: '0.8rem', position: 'relative' }}
+              aria-label="Notifications"
+            >
+              <Bell size={15} />
+              {notifData.unread_count > 0 && (
+                <span style={{ position: 'absolute', top: '-5px', right: '-5px', background: 'var(--teal-primary)', color: '#fff', borderRadius: '999px', fontSize: '0.65rem', fontWeight: 800, padding: '1px 5px' }}>
+                  {notifData.unread_count}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="card" style={{ position: 'absolute', top: '115%', right: '110px', width: '310px', maxHeight: '320px', overflowY: 'auto', padding: '12px', zIndex: 260, boxShadow: 'var(--shadow-lg)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <strong style={{ fontSize: '0.84rem' }}>Notifications ({notifData.unread_count})</strong>
+                  {notifData.unread_count > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminApi.markAllNotificationsRead().catch(() => {});
+                        adminApi.getNotifications().then(setNotifData).catch(() => {});
+                      }}
+                      style={{ fontSize: '0.72rem', color: 'var(--teal-primary)', fontWeight: 700 }}
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                {(notifData.items || []).length === 0 ? (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '10px 0' }}>All caught up!</div>
+                ) : (
+                  notifData.items.slice(0, 10).map((n) => (
+                    <div key={n.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border-subtle)', opacity: n.is_read ? 0.65 : 1, fontSize: '0.78rem' }}>
+                      <div style={{ fontWeight: 700 }}>{n.title}</div>
+                      <div style={{ color: 'var(--text-muted)' }}>{n.message}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={toggleTheme}

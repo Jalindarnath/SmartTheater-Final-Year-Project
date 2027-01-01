@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useCity } from '../contexts/CityContext';
+import { api } from '../services/api';
 import NavbarMovieSearch from './NavbarMovieSearch';
 import { ROLES } from '../utils/formatters';
 import {
@@ -17,6 +18,7 @@ import {
   LogOut,
   LogIn,
   UserPlus,
+  Bell,
 } from 'lucide-react';
 
 export default function Navbar() {
@@ -26,6 +28,16 @@ export default function Navbar() {
 
   const userMenuRef = useRef(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifData, setNotifData] = useState({ unread_count: 0, items: [] });
+
+  useEffect(() => {
+    if (!user) {
+      setNotifData({ unread_count: 0, items: [] });
+      return;
+    }
+    api.getNotifications().then(setNotifData).catch(() => {});
+  }, [user, userMenuOpen]);
 
   useEffect(() => {
     if (!userMenuOpen) return undefined;
@@ -277,6 +289,50 @@ export default function Navbar() {
                       <Headphones size={16} color="var(--text-muted)" />
                       <span>Help & Support</span>
                     </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen((v) => !v)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)', textAlign: 'left' }}
+                    >
+                      <Bell size={16} color="var(--teal-primary)" />
+                      <span style={{ flex: 1 }}>Notifications</span>
+                      {notifData.unread_count > 0 && (
+                        <span className="badge-pill badge-teal" style={{ fontSize: '0.68rem', padding: '1px 7px' }}>
+                          {notifData.unread_count}
+                        </span>
+                      )}
+                    </button>
+
+                    {notifOpen && (
+                      <div style={{ margin: '4px 8px 8px', padding: '8px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)', maxHeight: '180px', overflowY: 'auto', fontSize: '0.78rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                          <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>Recent Updates</span>
+                          {notifData.unread_count > 0 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.markAllNotificationsRead().catch(() => {});
+                                api.getNotifications().then(setNotifData).catch(() => {});
+                              }}
+                              style={{ color: 'var(--teal-primary)', fontSize: '0.72rem', fontWeight: 600 }}
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                        </div>
+                        {(notifData.items || []).length === 0 ? (
+                          <div style={{ color: 'var(--text-dim)', padding: '6px 0' }}>No notifications yet.</div>
+                        ) : (
+                          notifData.items.slice(0, 6).map((n) => (
+                            <div key={n.id} style={{ padding: '5px 0', borderBottom: '1px solid var(--border-subtle)', opacity: n.is_read ? 0.7 : 1 }}>
+                              <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{n.title}</div>
+                              <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{n.message}</div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
 
                     <Link
                       to="/profile"

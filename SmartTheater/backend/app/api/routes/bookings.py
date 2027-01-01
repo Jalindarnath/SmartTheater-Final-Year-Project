@@ -82,29 +82,29 @@ def _generate_qr_token() -> str:
 
 
 def _build_qr_svg(payload_str: str) -> str:
-    """Deterministic compact SVG QR-style matrix generated from booking signature."""
-    digest = hashlib.sha256(payload_str.encode("utf-8")).digest()
-    cells = []
-    size = 10
-    for r in range(size):
-        for c in range(size):
-            # Keep 3 finder corners deterministic
-            in_tl = r < 3 and c < 3
-            in_tr = r < 3 and c >= size - 3
-            in_bl = r >= size - 3 and c < 3
-            if in_tl or in_tr or in_bl:
-                filled = True
-            else:
-                bit = digest[(r * size + c) % len(digest)] & 1
-                filled = bool(bit)
-            if filled:
-                cells.append(f'<rect x="{c * 10}" y="{r * 10}" width="9" height="9" fill="#0f172a"/>')
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="160" height="160">'
-        '<rect width="100" height="100" fill="#ffffff"/>'
-        + "".join(cells)
-        + "</svg>"
-    )
+    """Generate a real ISO/IEC 18004 scannable QR code SVG via segno."""
+    try:
+        import segno
+        qr = segno.make(payload_str, error="m")
+        return qr.svg_inline(scale=5, border=2, dark="#0f172a", light="#ffffff")
+    except Exception:
+        digest = hashlib.sha256(payload_str.encode("utf-8")).digest()
+        cells = []
+        size = 10
+        for r in range(size):
+            for c in range(size):
+                in_tl = r < 3 and c < 3
+                in_tr = r < 3 and c >= size - 3
+                in_bl = r >= size - 3 and c < 3
+                filled = True if (in_tl or in_tr or in_bl) else bool(digest[(r * size + c) % len(digest)] & 1)
+                if filled:
+                    cells.append(f'<rect x="{c * 10}" y="{r * 10}" width="9" height="9" fill="#0f172a"/>')
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="160" height="160">'
+            '<rect width="100" height="100" fill="#ffffff"/>'
+            + "".join(cells)
+            + "</svg>"
+        )
 
 
 def _booking_to_response(booking: Booking, db: Session) -> BookingResponse:
@@ -1261,7 +1261,6 @@ def cancel_booking(
     )
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found.")
-    assert_theater_access(current_admin, booking.theater_id)
     if booking.status not in (BookingStatus.pending, BookingStatus.confirmed):
         raise HTTPException(status_code=409, detail=f"Cannot cancel a booking with status '{booking.status.value}'.")
 

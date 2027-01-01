@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
+import RescheduleBookingModal from '../components/RescheduleBookingModal';
 import {
   formatINR,
   formatISTDate,
@@ -51,6 +52,7 @@ export default function MyBookingsPage() {
   const [qrModalBooking, setQrModalBooking] = useState(null);
   const [qrTicket, setQrTicket] = useState(null);
   const [qrLoading, setQrLoading] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
 
   const loadBookingsAndRefunds = useCallback(async () => {
     setLoading(true);
@@ -397,6 +399,14 @@ export default function MyBookingsPage() {
                                 type="button"
                                 className="btn-outline"
                                 style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                                onClick={() => setRescheduleTarget(bk)}
+                              >
+                                Reschedule
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                style={{ padding: '8px 14px', fontSize: '0.84rem' }}
                                 onClick={async () => {
                                   try {
                                     const html = await api.getBookingReceiptHtml(bk.id);
@@ -660,6 +670,17 @@ export default function MyBookingsPage() {
             ) : null}
           </div>
         </div>
+      )}
+      {rescheduleTarget && (
+        <RescheduleBookingModal
+          booking={rescheduleTarget}
+          onClose={() => setRescheduleTarget(null)}
+          onRescheduled={() => {
+            setRescheduleTarget(null);
+            setCancelBanner('Booking rescheduled successfully!');
+            loadBookingsAndRefunds();
+          }}
+        />
       )}
     </div>
   );

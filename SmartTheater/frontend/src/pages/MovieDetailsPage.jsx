@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../services/api';
+import MovieReviewsSection from '../components/MovieReviewsSection';
 import { useBooking } from '../contexts/BookingContext';
 import { useCity } from '../contexts/CityContext';
 import {
@@ -501,6 +502,7 @@ export default function MovieDetailsPage() {
           </div>
         </div>
       </div>
+      <MovieReviewsSection movieId={movie.id} />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 Show/seat routes: seat availability and atomic Redis-backed temporary seat locks.
 """
 
+from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
@@ -14,6 +15,10 @@ from app.models.user import User
 from app.schemas import SeatLockRequest, SeatLockResponse, SeatResponse, SeatUnlockRequest
 from app.services import seat_lock_service
 from app.utils.rate_limit import rate_limit_dependency
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 router = APIRouter(prefix="/shows", tags=["Shows & Seats"])
 
@@ -69,6 +74,16 @@ def _lock_seats_impl(
     show = db.query(Show).filter(Show.id == show_id, Show.is_active == True).first()
     if not show:
         raise HTTPException(status_code=404, detail="Show not found.")
+    if getattr(show, "show_status", "Active") in ("Cancelled", "Completed"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Seat booking is closed: show status is '{show.show_status}'.",
+        )
+    now_utc = datetime.now(timezone.utc)
+    if show.booking_open_at and now_utc < _ensure_utc(show.booking_open_at):
+        raise HTTPException(status_code=409, detail="Booking window for this show has not opened yet.")
+    if show.booking_close_at and now_utc > _ensure_utc(show.booking_close_at):
+        raise HTTPException(status_code=409, detail="Booking window for this show has closed.")
 
     # Reconcile expired Redis holds before checking DB availability
     seat_lock_service.reconcile_expired_show_seats(db, show_id=show_id)

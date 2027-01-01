@@ -44,6 +44,7 @@ from app.schemas import (
     UserResponse,
 )
 from app.services.email_service import send_email
+from app.services.activity_service import record_activity
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -132,6 +133,15 @@ def _authenticate_user(payload: UserLoginRequest, db: Session) -> User:
         user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
         if user.failed_login_attempts >= MAX_FAILED_LOGINS:
             user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+            record_activity(
+                db,
+                actor=user,
+                action="security.account_locked",
+                entity_type="user",
+                entity_id=user.id,
+                summary=f"Account {user.email} locked for {LOCKOUT_MINUTES} min after {MAX_FAILED_LOGINS} failed logins",
+                theater_id=user.theater_id,
+            )
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_423_LOCKED,
