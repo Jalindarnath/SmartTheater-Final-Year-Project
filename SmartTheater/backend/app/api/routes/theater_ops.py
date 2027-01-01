@@ -52,8 +52,10 @@ from app.models.theater_ops import (
     MovieReview,
     TheaterAnnouncement,
     TheaterBlackout,
+    TheaterPayoutAccount,
     UserNotification,
 )
+from app.utils.crypto import encrypt_text
 from app.models.user import User
 from app.services import seat_lock_service
 from app.services.activity_service import record_activity
@@ -810,3 +812,228 @@ def create_or_update_movie_review(
         "movie_average_rating": movie.rating,
         "movie_rating_count": movie.rating_count,
     }
+
+
+# ── 10. Theater Bank Payout Accounts & Razorpay Route Settlements ─────────────
+
+class PayoutAccountUpsertRequest(BaseModel):
+    theater_id: Optional[str] = None
+    account_holder_name: str = Field(..., min_length=2, max_length=160)
+    bank_name: str = Field(..., min_length=2, max_length=120)
+    account_number: Optional[str] = Field(None, pattern=r"^\d{6,20}$")
+    ifsc_code: str = Field(..., pattern=r"^[A-Za-z]{4}0[A-Za-z0-9]{6}$")
+    upi_vpa: Optional[str] = Field(None, max_length=100)
+    razorpay_linked_account_id: Optional[str] = Field(None, max_length=80)
+    platform_commission_percent: Optional[float] = Field(None, ge=0.0, le=50.0)
+    settlement_enabled: Optional[bool] = None
+
+
+class PayoutKycUpdateRequest(BaseModel):
+    kyc_status: str = Field(..., pattern=r"^(Pending|Verified|Rejected)$")
+
+
+def _mask_account_number(acc: str) -> str:
+    digits = "".join(ch for ch in (acc or "") if ch.isdigit())
+    if len(digits) <= 4:
+        return "X" * len(digits)
+    return ("X" * (len(digits) - 4)) + digits[-4:]
+
+
+def _serialize_payout(row: TheaterPayoutAccount) -> dict:
+    return {
+        "id": row.id,
+        "theater_id": row.theater_id,
+        "account_holder_name": row.account_holder_name,
+        "bank_name": row.bank_name,
+        "account_number_masked": row.account_number_masked,
+        "ifsc_code": row.ifsc_code,
+        "upi_vpa": row.upi_vpa,
+        "razorpay_linked_account_id": row.razorpay_linked_account_id,
+        "platform_commission_percent": float(row.platform_commission_percent or 0.0),
+        "kyc_status": row.kyc_status,
+        "settlement_enabled": bool(row.settlement_enabled),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@admin_router.get("/payout-account")
+def get_payout_account(
+    theater_id: Optional[str] = Query(None),
+    current_user: User = Depends(require_theater_operator),
+    db: Session = Depends(get_db),
+):
+    scoped_tid = get_scoped_theater_id(current_user, theater_id)
+    if not scoped_tid:
+        first_th = db.query(Theater).order_by(Theater.name.asc()).first()
+        scoped_tid = first_th.id if first_th else None
+    if not scoped_tid:
+        raise HTTPException(status_code=404, detail="No theater found.")
+
+    row = db.query(TheaterPayoutAccount).filter(TheaterPayoutAccount.theater_id == scoped_tid).first()
+    pay_q = (
+        db.query(
+            func.sum(Payment.theater_share_amount),
+            func.sum(Payment.platform_fee_amount),
+            func.count(Payment.id),
+        )
+        .join(Booking, Booking.id == Payment.booking_id)
+        .filter(
+            Booking.theater_id == scoped_tid,
+            Payment.status == PaymentStatus.success,
+        )
+    ).first()
+    return {
+        "theater_id": scoped_tid,
+        "configured": row is not None,
+        "account": _serialize_payout(row) if row else None,
+        "summary": {
+            "total_theater_share": round(float(pay_q[0] or 0.0), 2),
+            "total_platform_fee": round(float(pay_q[1] or 0.0), 2),
+            "successful_payments": int(pay_q[2] or 0),
+        },
+    }
+
+
+@admin_router.put("/payout-account")
+def upsert_payout_account(
+    payload: PayoutAccountUpsertRequest,
+    current_admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    scoped_tid = get_scoped_theater_id(current_admin, payload.theater_id)
+    if not scoped_tid:
+        raise HTTPException(status_code=422, detail="theater_id is required.")
+
+    th = db.query(Theater).filter(Theater.id == scoped_tid).first()
+    if not th:
+        raise HTTPException(status_code=404, detail="Theater not found.")
+
+    existing = db.query(TheaterPayoutAccount).filter(TheaterPayoutAccount.theater_id == scoped_tid).first()
+    if not existing and not payload.account_number:
+        raise HTTPException(status_code=422, detail="account_number is required when setting up bank payout details.")
+
+    if existing:
+        existing.account_holder_name = payload.account_holder_name.strip()
+        existing.bank_name = payload.bank_name.strip()
+        if payload.account_number:
+            existing.account_number_encrypted = encrypt_text(payload.account_number.strip())
+            existing.account_number_masked = _mask_account_number(payload.account_number.strip())
+            if not is_theater_scoped(current_admin):
+                pass
+            else:
+                existing.kyc_status = "Pending"  # Re-verify on bank change
+        existing.ifsc_code = payload.ifsc_code.strip().upper()
+        existing.upi_vpa = payload.upi_vpa.strip() if payload.upi_vpa else None
+        existing.razorpay_linked_account_id = (
+            payload.razorpay_linked_account_id.strip() if payload.razorpay_linked_account_id else None
+        )
+        if payload.settlement_enabled is not None:
+            existing.settlement_enabled = payload.settlement_enabled
+        if not is_theater_scoped(current_admin) and payload.platform_commission_percent is not None:
+            existing.platform_commission_percent = payload.platform_commission_percent
+        row = existing
+    else:
+        acc_num = payload.account_number.strip()
+        row = TheaterPayoutAccount(
+            id=str(uuid.uuid4()),
+            theater_id=scoped_tid,
+            account_holder_name=payload.account_holder_name.strip(),
+            bank_name=payload.bank_name.strip(),
+            account_number_encrypted=encrypt_text(acc_num),
+            account_number_masked=_mask_account_number(acc_num),
+            ifsc_code=payload.ifsc_code.strip().upper(),
+            upi_vpa=payload.upi_vpa.strip() if payload.upi_vpa else None,
+            razorpay_linked_account_id=(
+                payload.razorpay_linked_account_id.strip() if payload.razorpay_linked_account_id else None
+            ),
+            platform_commission_percent=(
+                payload.platform_commission_percent
+                if (not is_theater_scoped(current_admin) and payload.platform_commission_percent is not None)
+                else 0.0
+            ),
+            kyc_status="Pending",
+            settlement_enabled=True if payload.settlement_enabled is None else payload.settlement_enabled,
+        )
+        db.add(row)
+
+    record_activity(
+        db,
+        actor=current_admin,
+        action="theater.payout_account_updated",
+        entity_type="theater_payout_account",
+        entity_id=scoped_tid,
+        summary=f"Updated linked bank payout account ({row.account_number_masked}, {row.ifsc_code}) for '{th.name}'",
+        details={
+            "bank_name": row.bank_name,
+            "account_number_masked": row.account_number_masked,
+            "razorpay_linked_account_id": row.razorpay_linked_account_id,
+        },
+        theater_id=scoped_tid,
+    )
+    db.commit()
+    db.refresh(row)
+    return _serialize_payout(row)
+
+
+@admin_router.patch("/payout-account/{theater_id}/kyc")
+def update_payout_kyc_status(
+    theater_id: str,
+    payload: PayoutKycUpdateRequest,
+    current_admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.query(TheaterPayoutAccount).filter(TheaterPayoutAccount.theater_id == theater_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Payout account not configured for this theater.")
+    old = row.kyc_status
+    row.kyc_status = payload.kyc_status
+    record_activity(
+        db,
+        actor=current_admin,
+        action="theater.payout_kyc_updated",
+        entity_type="theater_payout_account",
+        entity_id=theater_id,
+        summary=f"Updated payout KYC status from {old} to {row.kyc_status}",
+        theater_id=theater_id,
+    )
+    db.commit()
+    return _serialize_payout(row)
+
+
+@admin_router.get("/settlements")
+def list_settlements(
+    theater_id: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(require_theater_operator),
+    db: Session = Depends(get_db),
+):
+    """List Razorpay Route split-settlement records per booking/payment (tenant-isolated)."""
+    scoped_tid = get_scoped_theater_id(current_user, theater_id)
+    q = (
+        db.query(Payment, Booking)
+        .join(Booking, Booking.id == Payment.booking_id)
+        .filter(Payment.status.in_([PaymentStatus.success, PaymentStatus.refunded]))
+        .order_by(Payment.created_at.desc())
+    )
+    if scoped_tid:
+        q = q.filter(Booking.theater_id == scoped_tid)
+    rows = q.limit(limit).all()
+    return [
+        {
+            "payment_id": p.id,
+            "booking_id": b.id,
+            "booking_reference": b.reference,
+            "theater_id": b.theater_id,
+            "booking_source": b.booking_source,
+            "gross_amount": round(float(p.amount or 0.0), 2),
+            "theater_share_amount": round(float(p.theater_share_amount or 0.0), 2),
+            "platform_fee_amount": round(float(p.platform_fee_amount or 0.0), 2),
+            "transfer_id": p.transfer_id,
+            "linked_account_id": p.linked_account_id,
+            "payment_status": p.status.value if hasattr(p.status, "value") else str(p.status),
+            "settlement_status": p.settlement_status,
+            "is_simulated": bool(p.is_simulated),
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+        for p, b in rows
+    ]

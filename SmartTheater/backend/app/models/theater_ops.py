@@ -157,3 +157,37 @@ class MovieReview(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "movie_id", name="uq_user_movie_review"),
     )
+
+
+class TheaterPayoutAccount(Base):
+    """
+    Theater-linked bank & Razorpay Route payout configuration (1:1 per theater).
+    Full bank account number is stored encrypted via Fernet (app.utils.crypto);
+    API responses only expose account_number_masked.
+    """
+    __tablename__ = "theater_payout_accounts"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    theater_id = Column(
+        String(36),
+        ForeignKey("theaters.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    account_holder_name = Column(String(160), nullable=False)
+    bank_name = Column(String(120), nullable=False)
+    account_number_encrypted = Column(Text, nullable=False)
+    account_number_masked = Column(String(32), nullable=False)
+    ifsc_code = Column(String(20), nullable=False)
+    upi_vpa = Column(String(100), nullable=True)
+    razorpay_linked_account_id = Column(String(80), nullable=True, index=True)  # e.g., acc_XXXXXXXXXXXXXX
+    platform_commission_percent = Column(Float, nullable=False, default=0.0)     # 0% = direct 100% ticket share
+    kyc_status = Column(String(30), nullable=False, default="Pending")           # Pending | Verified | Rejected
+    settlement_enabled = Column(Boolean, nullable=False, default=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

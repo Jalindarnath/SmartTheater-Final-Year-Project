@@ -40,6 +40,7 @@ from app.models.booking import (
     RefundStatus,
 )
 from app.models.theater import Screen, Seat, Show, ShowSeat, ShowSeatStatus
+from app.models.theater_ops import TheaterPayoutAccount
 from app.models.user import User, UserRole
 from app.schemas import (
     AdminPaymentResponse,
@@ -69,6 +70,38 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _compute_route_split(db: Session, booking: Booking) -> tuple[float, float, str | None]:
+    """
+    Compute direct theater settlement share vs SmartTheater platform fee.
+    - Ticket net (ticket_amount - discount_amount) minus optional commission % -> theater_share
+    - Convenience fee + GST + commission % -> platform_fee
+    Returns (theater_share_amount, platform_fee_amount, razorpay_linked_account_id | None).
+    """
+    ticket_net = max(0.0, float(booking.ticket_amount or 0.0) - float(booking.discount_amount or 0.0))
+    payout = (
+        db.query(TheaterPayoutAccount)
+        .filter(TheaterPayoutAccount.theater_id == booking.theater_id)
+        .first()
+        if booking.theater_id
+        else None
+    )
+    commission_pct = float(payout.platform_commission_percent or 0.0) if payout else 0.0
+    commission = round(ticket_net * (commission_pct / 100.0), 2)
+    theater_share = round(max(0.0, min(ticket_net - commission, float(booking.total_amount or 0.0))), 2)
+    platform_fee = round(max(0.0, float(booking.total_amount or 0.0) - theater_share), 2)
+    linked_acc = (
+        payout.razorpay_linked_account_id
+        if (
+            payout
+            and payout.settlement_enabled
+            and payout.kyc_status == "Verified"
+            and payout.razorpay_linked_account_id
+        )
+        else None
+    )
+    return theater_share, platform_fee, linked_acc
 
 
 def _generate_booking_reference(created_at: datetime) -> str:
@@ -323,6 +356,16 @@ def finalize_verified_payment(
             ss.status = ShowSeatStatus.booked
             ss.booked_by_booking_id = booking.id
         booking.status = BookingStatus.confirmed
+        # Ensure Razorpay Route split-settlement columns are always recorded on payment confirmation
+        if payment.theater_share_amount is None:
+            th_share, pl_fee, linked_acc = _compute_route_split(db, booking)
+            payment.theater_share_amount = th_share
+            payment.platform_fee_amount = pl_fee
+            if linked_acc and not payment.linked_account_id:
+                payment.linked_account_id = linked_acc
+            if linked_acc and not payment.transfer_id:
+                payment.transfer_id = f"trf_mock_{uuid.uuid4().hex[:12]}" if payment.is_simulated else None
+        payment.settlement_status = "scheduled" if payment.transfer_id else "pending"
         notify_user(
             db,
             user_id=booking.user_id,
@@ -653,8 +696,18 @@ def create_payment_order(
                     detail="One or more seats in this booking are blocked for maintenance.",
                 )
 
+    theater_share, platform_fee, linked_account_id = _compute_route_split(db, booking)
     try:
-        order = payment_service.create_order(amount_inr=booking.total_amount, receipt=booking.reference)
+        order = payment_service.create_order(
+            amount_inr=booking.total_amount,
+            receipt=booking.reference,
+            transfer_account_id=linked_account_id,
+            transfer_amount_inr=theater_share if linked_account_id else None,
+            transfer_notes={
+                "booking_reference": booking.reference,
+                "theater_id": booking.theater_id or "",
+            },
+        )
     except payment_service.PaymentProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -665,6 +718,16 @@ def create_payment_order(
 
     payment.razorpay_order_id = order["id"]
     payment.is_simulated = bool(order.get("is_mock", False))
+    payment.theater_share_amount = theater_share
+    payment.platform_fee_amount = platform_fee
+    payment.linked_account_id = linked_account_id
+    transfers = order.get("transfers") or []
+    if transfers and isinstance(transfers, list) and transfers[0].get("id"):
+        payment.transfer_id = transfers[0]["id"]
+        payment.settlement_status = "scheduled"
+    else:
+        payment.transfer_id = None
+        payment.settlement_status = "pending"
 
     if booking.items:
         show_id = booking.items[0].show_id
@@ -1651,6 +1714,10 @@ def create_counter_booking(
         razorpay_payment_id=f"{payload.payment_method}_{uuid.uuid4().hex[:12]}",
         signature_verified=True,
         is_simulated=False,
+        theater_share_amount=total_amount,
+        platform_fee_amount=0.0,
+        settlement_status="processed",
+        settled_at=now_utc,
     ))
 
     record_activity(

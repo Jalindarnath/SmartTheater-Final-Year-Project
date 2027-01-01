@@ -165,10 +165,12 @@ def review_refund_request(
                     status_code=409,
                     detail="Cannot issue live refund: payment gateway ID is missing.",
                 )
+        has_route_transfer = bool(payment and getattr(payment, "transfer_id", None))
         try:
             gw_refund = payment_service.issue_refund(
                 razorpay_payment_id=gw_payment_id,
                 amount_inr=refund_req.amount,
+                reverse_all_transfers=has_route_transfer,
             )
         except payment_service.PaymentProviderError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -177,6 +179,8 @@ def review_refund_request(
         refund_req.razorpay_refund_id = gw_refund.get("id")
         if payment:
             payment.status = PaymentStatus.refunded
+            if has_route_transfer:
+                payment.settlement_status = "reversed"
         if booking:
             pending_email = (
                 booking.contact_email,

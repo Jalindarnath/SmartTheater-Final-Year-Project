@@ -30,4 +30,5 @@ from app.models.theater_ops import (  # noqa: F401
     UserNotification,
     TheaterAnnouncement,
     MovieReview,
+    TheaterPayoutAccount,
 )

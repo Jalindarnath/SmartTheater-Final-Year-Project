@@ -49,10 +49,38 @@ def get_webhook_secret() -> str:
     raise PaymentProviderError("RAZORPAY_WEBHOOK_SECRET is not configured.")
 
 
-def create_order(*, amount_inr: float, receipt: str, currency: str = "INR") -> dict:
-    """Create a Razorpay order (or mock order with identical shape)."""
+def create_order(
+    *,
+    amount_inr: float,
+    receipt: str,
+    currency: str = "INR",
+    transfer_account_id: str | None = None,
+    transfer_amount_inr: float | None = None,
+    transfer_notes: dict | None = None,
+) -> dict:
+    """
+    Create a Razorpay order (or mock order with identical shape).
+    When `transfer_account_id` (`acc_XXXX`) and `transfer_amount_inr` are supplied,
+    attaches a Razorpay Route `transfers[]` instruction so the theater's share settles
+    directly into its linked bank account.
+    """
     amount_paise = int(round(amount_inr * 100))
+    transfer_paise = (
+        int(round(max(0.0, min(transfer_amount_inr, amount_inr)) * 100))
+        if transfer_account_id and transfer_amount_inr is not None and transfer_amount_inr > 0
+        else 0
+    )
+
     if _using_mock():
+        mock_transfers = []
+        if transfer_account_id and transfer_paise > 0:
+            mock_transfers.append({
+                "id": f"trf_mock_{uuid.uuid4().hex[:12]}",
+                "account": transfer_account_id,
+                "amount": transfer_paise,
+                "currency": currency,
+                "status": "scheduled",
+            })
         return {
             "id": f"order_mock_{uuid.uuid4().hex[:12]}",
             "amount": amount_paise,
@@ -61,9 +89,22 @@ def create_order(*, amount_inr: float, receipt: str, currency: str = "INR") -> d
             "payment_mode": "mock",
             "key_id": None,
             "is_mock": True,
+            "transfers": mock_transfers,
         }
 
-    payload = json.dumps({"amount": amount_paise, "currency": currency, "receipt": receipt}).encode("utf-8")
+    order_body: dict = {"amount": amount_paise, "currency": currency, "receipt": receipt}
+    if transfer_account_id and transfer_paise > 0:
+        order_body["transfers"] = [
+            {
+                "account": transfer_account_id,
+                "amount": transfer_paise,
+                "currency": currency,
+                "notes": transfer_notes or {"receipt": receipt},
+                "on_hold": 0,
+            }
+        ]
+
+    payload = json.dumps(order_body).encode("utf-8")
     creds = base64.b64encode(f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}".encode("utf-8")).decode("ascii")
     req = urllib.request.Request(
         "https://api.razorpay.com/v1/orders",
@@ -102,8 +143,13 @@ def verify_webhook_signature(raw_body: bytes, signature: str) -> bool:
     return hmac.compare_digest(expected, signature)
 
 
-def issue_refund(*, razorpay_payment_id: str, amount_inr: float) -> dict:
-    """Issue a Razorpay refund (or mock refund with identical shape)."""
+def issue_refund(
+    *,
+    razorpay_payment_id: str,
+    amount_inr: float,
+    reverse_all_transfers: bool = False,
+) -> dict:
+    """Issue a Razorpay refund (or mock refund), optionally reversing linked Route transfers."""
     amount_paise = int(round(amount_inr * 100))
     if _using_mock():
         return {
@@ -111,10 +157,14 @@ def issue_refund(*, razorpay_payment_id: str, amount_inr: float) -> dict:
             "payment_id": razorpay_payment_id,
             "amount": amount_paise,
             "status": "processed",
+            "reverse_all": bool(reverse_all_transfers),
             "is_mock": True,
         }
 
-    payload = json.dumps({"amount": amount_paise}).encode("utf-8")
+    refund_body: dict = {"amount": amount_paise}
+    if reverse_all_transfers:
+        refund_body["reverse_all"] = 1
+    payload = json.dumps(refund_body).encode("utf-8")
     creds = base64.b64encode(f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}".encode("utf-8")).decode("ascii")
     req = urllib.request.Request(
         f"https://api.razorpay.com/v1/payments/{razorpay_payment_id}/refund",

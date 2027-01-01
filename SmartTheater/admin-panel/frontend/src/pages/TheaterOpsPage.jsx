@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
+  Landmark,
 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -40,6 +41,18 @@ export default function TheaterOpsPage() {
   const [closingDate, setClosingDate] = useState(new Date().toISOString().slice(0, 10));
   const [closingReport, setClosingReport] = useState(null);
   const [opsStatus, setOpsStatus] = useState(null);
+  const [payoutInfo, setPayoutInfo] = useState(null);
+  const [settlements, setSettlements] = useState([]);
+  const [bankForm, setBankForm] = useState({
+    account_holder_name: '',
+    bank_name: '',
+    account_number: '',
+    ifsc_code: '',
+    upi_vpa: '',
+    razorpay_linked_account_id: '',
+    platform_commission_percent: 0,
+    settlement_enabled: true,
+  });
 
   const [boForm, setBoForm] = useState({
     blackout_type: 'holiday',
@@ -67,18 +80,34 @@ export default function TheaterOpsPage() {
     const tid = selectedTheaterId || undefined;
     setErrorMsg('');
     try {
-      const [polRes, boRes, annRes, scRes, closeRes] = await Promise.all([
+      const [polRes, boRes, annRes, scRes, closeRes, payRes, setRes] = await Promise.all([
         adminApi.getPolicies(tid),
         adminApi.getBlackouts(tid),
         adminApi.getAnnouncements(tid),
         adminApi.getScreens(),
         adminApi.getDailyClosingReport({ date: closingDate, theater_id: tid }),
+        adminApi.getPayoutAccount(tid).catch(() => null),
+        adminApi.getSettlements(tid).catch(() => []),
       ]);
       setPolicy(polRes);
       setBlackouts(boRes || []);
       setAnnouncements(annRes || []);
       setScreens((scRes || []).filter((s) => !tid || s.theater?.id === tid));
       setClosingReport(closeRes);
+      setPayoutInfo(payRes);
+      setSettlements(setRes || []);
+      if (payRes?.account) {
+        setBankForm({
+          account_holder_name: payRes.account.account_holder_name || '',
+          bank_name: payRes.account.bank_name || '',
+          account_number: '',
+          ifsc_code: payRes.account.ifsc_code || '',
+          upi_vpa: payRes.account.upi_vpa || '',
+          razorpay_linked_account_id: payRes.account.razorpay_linked_account_id || '',
+          platform_commission_percent: payRes.account.platform_commission_percent ?? 0,
+          settlement_enabled: payRes.account.settlement_enabled !== false,
+        });
+      }
       if (isSuperAdmin) {
         adminApi.getOpsStatus().then(setOpsStatus).catch(() => {});
       }
@@ -245,6 +274,7 @@ export default function TheaterOpsPage() {
           { key: 'blackouts', label: 'Holidays & Blackouts', icon: CalendarOff },
           { key: 'announcements', label: 'Announcements', icon: Megaphone },
           { key: 'closing', label: 'Daily Closing & Reconcile', icon: FileBarChart2 },
+          { key: 'payouts', label: 'Bank & Razorpay Route', icon: Landmark },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -412,6 +442,164 @@ export default function TheaterOpsPage() {
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'payouts' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true); setMsg(''); setErrorMsg('');
+              try {
+                await adminApi.updatePayoutAccount({
+                  theater_id: selectedTheaterId || undefined,
+                  account_holder_name: bankForm.account_holder_name,
+                  bank_name: bankForm.bank_name,
+                  account_number: bankForm.account_number.trim() || undefined,
+                  ifsc_code: bankForm.ifsc_code,
+                  upi_vpa: bankForm.upi_vpa || undefined,
+                  razorpay_linked_account_id: bankForm.razorpay_linked_account_id || undefined,
+                  platform_commission_percent: isSuperAdmin ? Number(bankForm.platform_commission_percent) : undefined,
+                  settlement_enabled: bankForm.settlement_enabled,
+                });
+                setBankForm((prev) => ({ ...prev, account_number: '' }));
+                setMsg('Linked bank payout account saved (account number encrypted with Fernet).');
+                await loadAll();
+              } catch (err) {
+                setErrorMsg(err.message || 'Could not save bank account.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="card"
+            style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontWeight: 800 }}>Linked Bank Account &amp; Razorpay Route</h3>
+                <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  Ticket share routes straight into this theater&apos;s linked bank account via Razorpay Route transfers.
+                </p>
+              </div>
+              {payoutInfo?.account && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span className="badge-pill" style={{ background: payoutInfo.account.kyc_status === 'Verified' ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)', color: payoutInfo.account.kyc_status === 'Verified' ? '#10b981' : '#f59e0b' }}>
+                    KYC: {payoutInfo.account.kyc_status}
+                  </span>
+                  {isSuperAdmin && payoutInfo.account.kyc_status !== 'Verified' && (
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '4px 10px', fontSize: '0.75rem', color: '#10b981' }}
+                      onClick={async () => {
+                        await adminApi.updatePayoutKyc(selectedTheaterId, 'Verified');
+                        setMsg('Payout KYC verified.');
+                        await loadAll();
+                      }}
+                    >
+                      Verify KYC
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {payoutInfo?.summary && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--teal-primary)', fontWeight: 700 }}>THEATER DIRECT SHARE</div>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--teal-primary)' }}>{formatINR(payoutInfo.summary.total_theater_share)}</div>
+                </div>
+                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700 }}>PLATFORM FEE / GST</div>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 800 }}>{formatINR(payoutInfo.summary.total_platform_fee)}</div>
+                </div>
+                <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--bg-secondary)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700 }}>MASKED ACCOUNT</div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{payoutInfo.account?.account_number_masked || 'Not configured'}</div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                Account Holder Name *
+                <input className="input-field" required value={bankForm.account_holder_name} onChange={(e) => setBankForm({ ...bankForm, account_holder_name: e.target.value })} placeholder="Registered cinema entity name" />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                Bank Name *
+                <input className="input-field" required value={bankForm.bank_name} onChange={(e) => setBankForm({ ...bankForm, bank_name: e.target.value })} placeholder="e.g., HDFC Bank" />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                Account Number {payoutInfo?.configured ? '(leave blank to keep existing)' : '*'}
+                <input className="input-field" type="password" required={!payoutInfo?.configured} value={bankForm.account_number} onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })} placeholder={payoutInfo?.account?.account_number_masked || 'Enter bank account number'} />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                IFSC Code *
+                <input className="input-field" required value={bankForm.ifsc_code} onChange={(e) => setBankForm({ ...bankForm, ifsc_code: e.target.value.toUpperCase() })} placeholder="HDFC0001234" />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                Razorpay Route Linked Account ID
+                <input className="input-field" value={bankForm.razorpay_linked_account_id} onChange={(e) => setBankForm({ ...bankForm, razorpay_linked_account_id: e.target.value })} placeholder="acc_XXXXXXXXXXXXXX" />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                UPI VPA (Optional)
+                <input className="input-field" value={bankForm.upi_vpa} onChange={(e) => setBankForm({ ...bankForm, upi_vpa: e.target.value })} placeholder="cinema@hdfcbank" />
+              </label>
+              {isSuperAdmin && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.82rem', fontWeight: 600 }}>
+                  Platform Commission %
+                  <input type="number" step="0.1" min={0} max={50} className="input-field" value={bankForm.platform_commission_percent} onChange={(e) => setBankForm({ ...bankForm, platform_commission_percent: e.target.value })} />
+                </label>
+              )}
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 600, marginTop: '18px' }}>
+                <input type="checkbox" checked={bankForm.settlement_enabled} onChange={(e) => setBankForm({ ...bankForm, settlement_enabled: e.target.checked })} />
+                Enable Split Transfers to Linked Bank
+              </label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save Bank Payout Account'}</button>
+            </div>
+          </form>
+
+          <div className="card" style={{ padding: '20px' }}>
+            <h3 style={{ margin: '0 0 12px', fontWeight: 800 }}>Split-Settlement Ledger ({settlements.length})</h3>
+            {settlements.length === 0 ? (
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>No settled payments yet.</div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
+                      <th style={{ padding: '8px' }}>Booking</th>
+                      <th style={{ padding: '8px' }}>Channel</th>
+                      <th style={{ padding: '8px' }}>Gross</th>
+                      <th style={{ padding: '8px' }}>Theater Share</th>
+                      <th style={{ padding: '8px' }}>Platform Fee</th>
+                      <th style={{ padding: '8px' }}>Transfer ID</th>
+                      <th style={{ padding: '8px' }}>Settlement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {settlements.map((s) => (
+                      <tr key={s.payment_id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '8px', fontWeight: 700 }}>{s.booking_reference}</td>
+                        <td style={{ padding: '8px' }}>{s.booking_source}</td>
+                        <td style={{ padding: '8px' }}>{formatINR(s.gross_amount)}</td>
+                        <td style={{ padding: '8px', color: 'var(--teal-primary)', fontWeight: 700 }}>{formatINR(s.theater_share_amount)}</td>
+                        <td style={{ padding: '8px' }}>{formatINR(s.platform_fee_amount)}</td>
+                        <td style={{ padding: '8px' }}><code>{s.transfer_id || '—'}</code></td>
+                        <td style={{ padding: '8px' }}>
+                          <span className="badge-pill badge-teal" style={{ fontSize: '0.7rem' }}>{s.settlement_status}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

@@ -367,5 +367,22 @@ export const adminApi = {
   broadcastPlatformNotification: (payload) =>
     request('/admin/platform/broadcast', { method: 'POST', body: JSON.stringify(payload) }),
   getPlatformMoviesAudit: () => request('/admin/platform/movies-audit'),
+
+  // 15. Bank Payout Accounts & Razorpay Route Settlements
+  getPayoutAccount: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/payout-account${q ? `?${q}` : ''}`);
+  },
+  updatePayoutAccount: (payload) =>
+    request('/admin/payout-account', { method: 'PUT', body: JSON.stringify(payload) }),
+  updatePayoutKyc: (theaterId, kycStatus) =>
+    request(`/admin/payout-account/${theaterId}/kyc`, {
+      method: 'PATCH',
+      body: JSON.stringify({ kyc_status: kycStatus }),
+    }),
+  getSettlements: (theaterId) => {
+    const q = toQueryString({ theater_id: theaterId });
+    return request(`/admin/settlements${q ? `?${q}` : ''}`);
+  },
 };
 

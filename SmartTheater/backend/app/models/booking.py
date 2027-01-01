@@ -141,6 +141,13 @@ class Payment(Base):
     signature_verified = Column(Boolean, nullable=False, default=False)
     is_simulated = Column(Boolean, default=True)
     failure_reason = Column(String(255), nullable=True)
+    # Razorpay Route split-settlement tracking (direct payout to theater linked bank account)
+    transfer_id = Column(String(80), nullable=True, index=True)
+    linked_account_id = Column(String(80), nullable=True)
+    theater_share_amount = Column(Float, nullable=True)
+    platform_fee_amount = Column(Float, nullable=True)
+    settlement_status = Column(String(30), nullable=False, default="pending")  # pending | scheduled | processed | reversed | not_applicable
+    settled_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
