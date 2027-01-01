@@ -211,6 +211,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  theaterLogin: (email, password) =>
+    request('/auth/theater/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
   register: (payload) =>
     request('/auth/register', {
       method: 'POST',

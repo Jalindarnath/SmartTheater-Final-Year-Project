@@ -24,6 +24,12 @@ export const DEV_PERSONAS = import.meta.env.DEV
         name: 'Prajakta Deshmukh',
         role: ROLES.ADMINISTRATOR,
       },
+      theater: {
+        email: 'owner.pvr@smarttheater.in',
+        password: 'Owner@1234',
+        name: 'Omkar Deshpande',
+        role: ROLES.THEATER_ADMIN,
+      },
     }
   : null;
 
@@ -156,6 +162,14 @@ export function AuthProvider({ children }) {
         }
         if (persona.role === ROLES.ADMINISTRATOR) {
           const res = await api.login(persona.email, persona.password);
+          setStoredToken(res.access_token);
+          setToken(res.access_token);
+          const normalized = normalizeUser(res.user || res);
+          setUser(normalized);
+          return normalized;
+        }
+        if (persona.role === ROLES.THEATER_ADMIN) {
+          const res = await api.theaterLogin(persona.email, persona.password);
           setStoredToken(res.access_token);
           setToken(res.access_token);
           const normalized = normalizeUser(res.user || res);

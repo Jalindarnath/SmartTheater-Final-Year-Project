@@ -59,6 +59,7 @@ export default function Navbar() {
 
   const isStaff = user?.role === ROLES.SUPPORT_STAFF || user?.role === ROLES.ADMINISTRATOR;
   const isAdmin = user?.role === ROLES.ADMINISTRATOR;
+  const isTheaterAdmin = user?.role === ROLES.THEATER_ADMIN;
 
   const handleLogout = async () => {
     setUserMenuOpen(false);
@@ -343,6 +344,25 @@ export default function Navbar() {
                       <span>Settings</span>
                     </Link>
                   </div>
+
+                  {/* Theater Owner Portal Shortcut */}
+                  {isTheaterAdmin && (
+                    <div style={{ padding: '8px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-dim)', padding: '2px 12px 4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Theater Management
+                      </div>
+                      <a
+                        href={`${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/theater-login`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => setUserMenuOpen(false)}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
+                      >
+                        <ShieldCheck size={16} color="var(--teal-primary)" />
+                        <span>Open Theater Portal</span>
+                      </a>
+                    </div>
+                  )}
 
                   {/* Staff & Admin Workspace */}
                   {isStaff && (
