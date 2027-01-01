@@ -37,6 +37,13 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   useEffect(() => {
+    if (import.meta.env.DEV && window.location.hash.startsWith('#handoff=')) {
+      const rawHandoff = decodeURIComponent(window.location.hash.slice('#handoff='.length));
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (rawHandoff) {
+        setStoredToken(rawHandoff);
+      }
+    }
     const token = getStoredToken();
     if (!token) {
       setLoading(false);

@@ -32,6 +32,12 @@ export default function LoginPage() {
     }
     if (loggedInUser?.role === ROLES.SUPPORT_STAFF) {
       navigate('/support/dashboard', { replace: true });
+    } else if (loggedInUser?.role === ROLES.THEATER_ADMIN) {
+      const adminBase = import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174';
+      const tok = localStorage.getItem('smarttheater_token');
+      window.location.href = import.meta.env.DEV && tok
+        ? `${adminBase}/#handoff=${encodeURIComponent(tok)}`
+        : `${adminBase}/theater-login`;
     } else if (loggedInUser?.role === ROLES.ADMINISTRATOR) {
       navigate('/admin/analytics', { replace: true });
     } else {

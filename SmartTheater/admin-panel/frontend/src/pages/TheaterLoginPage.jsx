@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Building2, Mail, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, ExternalLink } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function TheaterLoginPage() {
-  const { loginTheater, sessionMessage } = useAuth();
+  const { user, loading, loginTheater, sessionMessage } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -15,6 +15,12 @@ export default function TheaterLoginPage() {
 
   const from = location.state?.from?.pathname || '/';
   const customerUrl = import.meta.env.VITE_CUSTOMER_APP_URL || 'http://localhost:5173';
+
+  if (!loading && user) {
+    if (user.role === 'Ticket Validator') return <Navigate to="/qr-validator" replace />;
+    if (user.role === 'Booking Staff') return <Navigate to="/counter-booking" replace />;
+    return <Navigate to="/" replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();

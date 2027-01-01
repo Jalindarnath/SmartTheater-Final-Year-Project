@@ -71,7 +71,16 @@ export default function Navbar() {
     if (!switchPersona) return;
     setUserMenuOpen(false);
     try {
-      await switchPersona(key);
+      const switched = await switchPersona(key);
+      if (key === 'theater' && switched?.role === ROLES.THEATER_ADMIN) {
+        const adminBase = import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174';
+        const tok = localStorage.getItem('smarttheater_token');
+        if (import.meta.env.DEV && tok) {
+          window.location.href = `${adminBase}/#handoff=${encodeURIComponent(tok)}`;
+          return;
+        }
+        window.location.href = `${adminBase}/theater-login`;
+      }
     } catch {
       // Ignore; user stays unchanged if login fails
     }
@@ -352,14 +361,16 @@ export default function Navbar() {
                         Theater Management
                       </div>
                       <a
-                        href={`${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/theater-login`}
-                        target="_blank"
-                        rel="noreferrer"
+                        href={
+                          import.meta.env.DEV && localStorage.getItem('smarttheater_token')
+                            ? `${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/#handoff=${encodeURIComponent(localStorage.getItem('smarttheater_token'))}`
+                            : `${import.meta.env.VITE_ADMIN_PANEL_URL || 'http://localhost:5174'}/theater-login`
+                        }
                         onClick={() => setUserMenuOpen(false)}
                         style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px', fontSize: '0.86rem', color: 'var(--text-main)', borderRadius: 'var(--radius-sm)' }}
                       >
                         <ShieldCheck size={16} color="var(--teal-primary)" />
-                        <span>Open Theater Portal</span>
+                        <span>Open Theater Dashboard</span>
                       </a>
                     </div>
                   )}
